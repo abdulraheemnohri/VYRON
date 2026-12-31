@@ -306,7 +306,7 @@ fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
     println!("VYRON 0.5.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
-        match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;vm.exec(&a).map(|_|())}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
+        match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
 fn main(){
     let a:Vec<String>=env::args().skip(1).collect();
