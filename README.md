@@ -43,28 +43,23 @@ cargo build --release
 ## Language example
 
 ```vy
-fn sum(values) {
-    mut total = 0
-    mut i = 0
-    while i < len(values) {
-        total = total + values[i]
-        i = i + 1
-    }
-    return total
-}
+struct Point { x: int, y: int }
+enum State { Ready, Running, Stopped }
 
 fn main() {
-    mut numbers = [10, 20, 30]
-    numbers[1] = 25
-    push(numbers, 40)
-    print("sum = " + sum(numbers))
-    print("contains 25 = " + contains(numbers, 25))
-    print("kind = " + type_of(numbers))
+    let origin = Point(0, 0)
+    print(origin.x)
+
+    let state = State.Running
+    match state {
+        State.Ready => { print("ready") }
+        State.Running => { print("running") }
+        _ => { print("stopped") }
+    }
 }
 ```
 
-Use annotations such as `let age: int = 25` or `mut title: string = "VYRON"`. Without an annotation, the binding type is inferred from its initial value. Reassignment must preserve that type. Supported binding types are `int`, `string`, `bool`, `array` and `unit`; array element types remain dynamic. Function arguments and return values are checked during interpretation. These checks currently happen during interpretation, not in a full compile-time type checker. `for name in array { ... }` iterates over an array snapshot. Loop variables and function parameters are immutable. Use `mut` for reassignment; `let` cannot be reassigned. `break` and `continue` work inside `for` and `while` loops. Arrays are zero-indexed. Out-of-range, negative, non-integer and non-array indexing produce runtime errors. `range(end)` creates integers from zero up to (but excluding) `end`; `range(start, end)` uses the supplied start. Range creation is capped at 100,000 items. `pop` on an empty array returns `unit`.
-
+Struct fields are declared with primitive type annotations and initialized positionally, for example `Point(10, 20)`. Fields can be read with dot access and updated with assignment. Enums currently contain unit variants (no payload). A variant is referenced as `State.Running`. A `match` arm uses `VariantType.VariantName => { ... }`; `_` is the wildcard fallback. Matching is checked at runtime, and a missing matching arm without a wildcard produces a runtime error.
 ## CLI
 
 | Command | Description |
