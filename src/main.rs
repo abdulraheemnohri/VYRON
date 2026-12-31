@@ -74,7 +74,7 @@ enum Expr {
 }
 #[derive(Clone, Debug)]
 enum Stmt {
-    Let(String, Expr), Assign(String, Expr), Expr(Expr),
+    Let(String, Expr), Assign(String, Expr), IndexAssign(Expr, Expr, Expr), Expr(Expr),
     Function(String, Vec<String>, Vec<Stmt>), Return(Option<Expr>),
     If(Expr, Vec<Stmt>, Vec<Stmt>), While(Expr, Vec<Stmt>),
 }
@@ -131,7 +131,12 @@ impl Parser {
                         self.take(); self.take(); return Ok(Stmt::Assign(name, self.expr()?));
                     }
                 }
-                Ok(Stmt::Expr(self.expr()?))
+                let target = self.expr()?;
+                if self.eat(&Token::Equal) {
+                    let value = self.expr()?;
+                    if let Expr::Index(array, index) = target { Ok(Stmt::IndexAssign(*array, *index, value)) }
+                    else { Err("assignment target must be a variable or array index".into()) }
+                } else { Ok(Stmt::Expr(target)) }
             }
         }
     }
@@ -211,6 +216,13 @@ impl Vm {
         for s in ss { self.tick()?; match s {
             Stmt::Let(n,e)=>{let v=self.eval(e)?;self.define(n.clone(),v);}
             Stmt::Assign(n,e)=>{let v=self.eval(e)?;self.assign(n,v)?;}
+            Stmt::IndexAssign(array,index,value)=>{
+                let target=self.eval(array)?;let idx=self.eval(index)?;
+                let i=match idx{Value::Int(n) if n>=0=>n as usize,Value::Int(_)=>return Err("array index cannot be negative".into()),_=>return Err("array index must be an integer".into())};
+                let v=self.eval(value)?;
+                if let Value::Array(items)=target {let len=items.borrow().len();if i>=len{return Err(format!("array index {i} out of bounds (length {len})"));}items.borrow_mut()[i]=v;}
+                else{return Err("indexed assignment requires an array".into());}
+            }
             Stmt::Expr(e)=>{self.eval(e)?;}
             Stmt::Function(n,p,b)=>{self.functions.insert(n.clone(),Function{params:p.clone(),body:b.clone()});}
             Stmt::Return(e)=>return Ok(Flow::Return(if let Some(x)=e {self.eval(x)?} else {Value::Unit})),
@@ -241,6 +253,15 @@ impl Vm {
                     "len"=>{if vals.len()!=1{return Err("len expects one argument".into());}match &vals[0]{Value::Str(s)=>Ok(Value::Int(s.chars().count() as i64)),Value::Array(a)=>Ok(Value::Int(a.borrow().len() as i64)),_=>Err("len expects a string or array".into())}},
                     "push"=>{if vals.len()!=2{return Err("push expects an array and a value".into());}if let Value::Array(a)=&vals[0]{a.borrow_mut().push(vals[1].clone());Ok(Value::Unit)}else{Err("push expects an array as its first argument".into())}},
                     "pop"=>{if vals.len()!=1{return Err("pop expects one array".into());}if let Value::Array(a)=&vals[0]{Ok(a.borrow_mut().pop().unwrap_or(Value::Unit))}else{Err("pop expects an array".into())}},
+                    "range"=>{if vals.len()!=1&&vals.len()!=2{return Err("range expects one or two integer arguments".into());}
+                        let (start,end)=if vals.len()==1{(0,match vals[0]{Value::Int(n)=>n,_=>return Err("range arguments must be integers".into())})}else{(match vals[0]{Value::Int(n)=>n,_=>return Err("range arguments must be integers".into())},match vals[1]{Value::Int(n)=>n,_=>return Err("range arguments must be integers".into())})};
+                        if end<start{return Err("range end must be greater than or equal to start".into());}
+                        if end-start>100_000{return Err("range exceeds 100000 elements".into());}
+                        Ok(Value::Array(Rc::new(RefCell::new((start..end).map(Value::Int).collect()))))},
+                    "type_of"=>{if vals.len()!=1{return Err("type_of expects one argument".into());}
+                        Ok(Value::Str(match &vals[0]{Value::Int(_)=>"int",Value::Str(_)=>"string",Value::Bool(_)=>"bool",Value::Array(_)=>"array",Value::Unit=>"unit"}.into()))},
+                    "contains"=>{if vals.len()!=2{return Err("contains expects an array and a value".into());}
+                        if let Value::Array(a)=&vals[0]{Ok(Value::Bool(a.borrow().contains(&vals[1])))}else{Err("contains expects an array as its first argument".into())}},
                     _=>{let f=self.functions.get(name).cloned().ok_or_else(||format!("unknown function '{name}'"))?;if vals.len()!=f.params.len(){return Err(format!("function '{name}' expects {} arguments",f.params.len()));}
                         self.scopes.push(HashMap::new());for (p,v) in f.params.iter().zip(vals){self.define(p.clone(),v);}
                         let r=self.exec(&f.body);self.scopes.pop();match r?{Flow::Return(v)=>Ok(v),Flow::Continue=>Ok(Value::Unit)}
@@ -272,10 +293,10 @@ fn run_file(path:&str)->Result<(),String>{
     let src=fs::read_to_string(path).map_err(|e|format!("cannot read {path}: {e}"))?;
     for line in run_source(&src)? {println!("{line}");}Ok(())
 }
-fn usage(){println!("VYRON 0.3.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: variables, functions, arrays, indexing, if/else, while, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.4.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: variables, functions, arrays, indexed assignment, range, if/else, while, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.3.0 REPL — type :quit to exit");
+    println!("VYRON 0.4.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;vm.exec(&a).map(|_|())}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -284,7 +305,7 @@ fn main(){
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>fs::read_to_string(f).map_err(|e|e.to_string()).and_then(|s|{let t=lex(&s)?;let mut p=Parser{t,p:0};p.program().map(|_|println!("Syntax check passed: {f}"))}),
-        [c] if c=="version"=>{println!("VYRON 0.3.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.4.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
