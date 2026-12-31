@@ -245,7 +245,7 @@ impl Vm {
 
 fn run_source(src:&str)->Result<Vec<String>,String>{
     let tokens=lex(src)?;let mut p=Parser{t:tokens,p:0};let ast=p.program()?;
-    let mut vm=Vm::new();vm.exec(&ast)?;Ok(vm.output)
+    let mut vm=Vm::new();vm.exec(&ast)?;if vm.functions.contains_key("main"){vm.eval(&Expr::Call("main".into(),Vec::new()))?;}Ok(vm.output)
 }
 fn run_file(path:&str)->Result<(),String>{
     let src=fs::read_to_string(path).map_err(|e|format!("cannot read {path}: {e}"))?;
