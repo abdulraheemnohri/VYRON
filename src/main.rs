@@ -392,4 +392,6 @@ mod tests{
     #[test] fn enum_match_requires_enum(){assert!(run_source("match 1 { Color.Red => { print(1) } _ => { print(0) } }").is_err());}
     #[test] fn enum_non_exhaustive_match(){assert!(run_source("enum Color { Red, Blue }\nlet c = Color.Red\nmatch c { Color.Blue => { print(0) } }").is_err());}
     #[test] fn import_parser_requires_string(){assert!(run_source("import math").is_err());}
+    #[test] fn local_module_import_executes(){let root=env::temp_dir().join(format!("vyron-module-{}",process::id()));fs::create_dir_all(&root).unwrap();fs::write(root.join("math.vy"),"fn square(x: int) -> int { return x * x }").unwrap();fs::write(root.join("main.vy"),"import \"math.vy\"\nfn main() { print(square(6)) }").unwrap();let ast=load_project(&root.join("main.vy"),&mut HashSet::new(),&mut Vec::new()).unwrap();let mut vm=Vm::new();vm.exec(&ast).unwrap();vm.eval(&Expr::Call("main".into(),Vec::new())).unwrap();assert_eq!(vm.output,vec!["36"]);let _=fs::remove_dir_all(root);}
+    #[test] fn module_import_cycle_is_rejected(){let root=env::temp_dir().join(format!("vyron-cycle-{}",process::id()));fs::create_dir_all(&root).unwrap();fs::write(root.join("a.vy"),"import \"b.vy\"").unwrap();fs::write(root.join("b.vy"),"import \"a.vy\"").unwrap();assert!(load_project(&root.join("a.vy"),&mut HashSet::new(),&mut Vec::new()).is_err());let _=fs::remove_dir_all(root);}
 }
