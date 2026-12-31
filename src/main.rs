@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashMap, env, fs, process, rc::Rc};
+use std::{cell::RefCell, collections::{HashMap,HashSet}, env, fs, path::{Path,PathBuf}, process, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
@@ -81,7 +81,7 @@ enum Pattern { Wildcard, Variant(String,String) }
 #[derive(Clone, Debug)]
 enum Stmt {
     Let(String, Expr, bool, Option<String>), Assign(String, Expr), IndexAssign(Expr, Expr, Expr), Expr(Expr),
-    Function(String, Vec<(String,Option<String>)>, Option<String>, Vec<Stmt>), Struct(String, Vec<(String,Option<String>)>), Enum(String, Vec<String>), Match(Expr, Vec<(Pattern,Vec<Stmt>)>), FieldAssign(Expr, String, Expr), Return(Option<Expr>),
+    Function(String, Vec<(String,Option<String>)>, Option<String>, Vec<Stmt>), Struct(String, Vec<(String,Option<String>)>), Enum(String, Vec<String>), Import(String), Match(Expr, Vec<(Pattern,Vec<Stmt>)>), FieldAssign(Expr, String, Expr), Return(Option<Expr>),
     If(Expr, Vec<Stmt>, Vec<Stmt>), While(Expr, Vec<Stmt>), For(String, Expr, Vec<Stmt>), Break, Continue,
 }
 
@@ -113,6 +113,7 @@ impl Parser {
         let kw = match self.cur() { Token::Ident(s) => s.as_str(), _ => "" };
         match kw {
             "let" | "mut" => { let is_mut = kw == "mut"; self.take(); let n = self.ident()?; let annotation = if self.eat(&Token::Colon) { Some(self.ident()?) } else { None }; if let Some(t) = &annotation { if !["int","string","bool","array","unit"].contains(&t.as_str()) { return Err(format!("unknown type '{t}'; expected int, string, bool, array or unit")); } } self.expect(Token::Equal)?; Ok(Stmt::Let(n, self.expr()?, is_mut, annotation)) }
+            "import" => { self.take(); match self.take(){Token::String(path)=>Ok(Stmt::Import(path)),other=>Err(format!("import expects a quoted relative path, found {other:?}"))} }
             "enum" => { self.take(); let name=self.ident()?; self.expect(Token::LBrace)?; self.lines(); let mut variants=Vec::new(); while self.cur()!=&Token::RBrace && self.cur()!=&Token::Eof { let v=self.ident()?; if variants.contains(&v){return Err(format!("duplicate enum variant '{v}'"));} variants.push(v); if !self.eat(&Token::Comma){self.lines();} } self.expect(Token::RBrace)?; if variants.is_empty(){return Err(format!("enum '{name}' must declare at least one variant"));} Ok(Stmt::Enum(name,variants)) }
             "match" => { self.take(); let value=self.expr()?; self.lines(); self.expect(Token::LBrace)?; self.lines(); let mut arms=Vec::new(); while self.cur()!=&Token::RBrace && self.cur()!=&Token::Eof { let pattern=if matches!(self.cur(),Token::Ident(s) if s=="_"){self.take();Pattern::Wildcard}else{let ty=self.ident()?;self.expect(Token::Dot)?;let variant=self.ident()?;Pattern::Variant(ty,variant)}; self.expect(Token::FatArrow)?; self.lines(); let body=self.block()?; arms.push((pattern,body)); self.lines(); self.eat(&Token::Comma); self.lines(); } self.expect(Token::RBrace)?; if arms.is_empty(){return Err("match requires at least one arm".into());} Ok(Stmt::Match(value,arms)) }
             "struct" => { self.take(); let name=self.ident()?; self.expect(Token::LBrace)?; self.lines(); let mut fields=Vec::new(); while self.cur()!=&Token::RBrace && self.cur()!=&Token::Eof { let field=self.ident()?; self.expect(Token::Colon)?; let ty=self.ident()?; if !["int","string","bool","array","unit"].contains(&ty.as_str()) { return Err(format!("unknown struct field type '{ty}'")); } if fields.iter().any(|(existing,_)| existing==&field) { return Err(format!("duplicate field '{field}' in struct '{name}'")); } fields.push((field,Some(ty))); if !self.eat(&Token::Comma) { self.lines(); } } self.expect(Token::RBrace)?; Ok(Stmt::Struct(name,fields)) }
@@ -240,6 +241,7 @@ impl Vm {
             Stmt::Expr(e)=>{self.eval(e)?;}
             Stmt::Struct(n,fields)=>{if self.structs.contains_key(n)||self.enums.contains_key(n){return Err(format!("type '{n}' is already defined"));}self.structs.insert(n.clone(),fields.clone());}
             Stmt::Enum(n,variants)=>{if self.structs.contains_key(n)||self.enums.contains_key(n){return Err(format!("type '{n}' is already defined"));}self.enums.insert(n.clone(),variants.clone());}
+            Stmt::Import(_)=>return Err("unresolved import; imports are only valid when loading a source file".into()),
             Stmt::Match(value,arms)=>{let v=self.eval(value)?;let mut selected=None;let mut fallback=None;for (pattern,body) in arms{match pattern{Pattern::Wildcard=>fallback=Some(body),Pattern::Variant(name,variant)=>{if let Value::Enum(actual,tag)=&v{if actual==name&&tag==variant{selected=Some(body);break;}}else{return Err("enum match requires an enum value".into());}}}}let body=selected.or(fallback).ok_or_else(||format!("non-exhaustive match for {}",v.show()))?;self.push_scope();let flow=self.exec(body);self.pop_scope();match flow?{Flow::Next=>{},Flow::Return(x)=>return Ok(Flow::Return(x)),Flow::Break=>return Ok(Flow::Break),Flow::Continue=>return Ok(Flow::Continue)}}
             Stmt::FieldAssign(object,field,value)=>{let target=self.eval(object)?;let v=self.eval(value)?;if let Value::Struct(_,fields)=target{if !fields.borrow().contains_key(field){return Err(format!("unknown struct field '{field}'"));}let expected=fields.borrow()[field].type_name();if expected!=v.type_name(){return Err(format!("field '{field}' expects {expected}, found {}",v.type_name()));}fields.borrow_mut().insert(field.clone(),v);}else{return Err("field assignment requires a struct instance".into());}}
             Stmt::Function(n,p,r,b)=>{self.functions.insert(n.clone(),Function{params:p.clone(),return_type:r.clone(),body:b.clone()});}
@@ -311,14 +313,29 @@ fn run_source(src:&str)->Result<Vec<String>,String>{
     let tokens=lex(src)?;let mut p=Parser{t:tokens,p:0};let ast=p.program()?;
     let mut vm=Vm::new();match vm.exec(&ast)? { Flow::Next|Flow::Return(_)=>{},Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into()) } if vm.functions.contains_key("main"){vm.eval(&Expr::Call("main".into(),Vec::new()))?;}Ok(vm.output)
 }
-fn run_file(path:&str)->Result<(),String>{
-    let src=fs::read_to_string(path).map_err(|e|format!("cannot read {path}: {e}"))?;
-    for line in run_source(&src)? {println!("{line}");}Ok(())
+fn load_project(path:&Path,visited:&mut HashSet<PathBuf>,stack:&mut Vec<PathBuf>)->Result<Vec<Stmt>,String>{
+    let full=fs::canonicalize(path).map_err(|e|format!("cannot resolve module {}: {e}",path.display()))?;
+    if stack.contains(&full){return Err(format!("module import cycle detected at {}",full.display()));}
+    if visited.contains(&full){return Ok(Vec::new());}
+    stack.push(full.clone());
+    let source=fs::read_to_string(&full).map_err(|e|format!("cannot read module {}: {e}",full.display()))?;
+    let tokens=lex(&source).map_err(|e|format!("{}: {e}",full.display()))?;
+    let mut parser=Parser{t:tokens,p:0};let statements=parser.program().map_err(|e|format!("{}: {e}",full.display()))?;
+    let mut output=Vec::new();
+    for statement in statements{if let Stmt::Import(relative)=statement{let child=full.parent().unwrap_or(Path::new(".")).join(relative);output.extend(load_project(&child,visited,stack)?);}else{output.push(statement);}}
+    stack.pop();visited.insert(full);Ok(output)
 }
-fn usage(){println!("VYRON 0.9.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums and pattern matching, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn run_file(path:&str)->Result<(),String>{
+    let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;
+    let mut vm=Vm::new();match vm.exec(&ast)?{Flow::Next|Flow::Return(_)=>{},Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into())}
+    if vm.functions.contains_key("main"){vm.eval(&Expr::Call("main".into(),Vec::new()))?;}
+    for line in vm.output{println!("{line}");}Ok(())
+}
+fn check_file(path:&str)->Result<(),String>{let _=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;println!("Syntax and local imports validated: {path}");Ok(())}
+fn usage(){println!("VYRON 0.10.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.9.0 REPL — type :quit to exit");
+    println!("VYRON 0.10.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -326,8 +343,8 @@ fn main(){
     let a:Vec<String>=env::args().skip(1).collect();
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
-        [c,f] if c=="check"=>fs::read_to_string(f).map_err(|e|e.to_string()).and_then(|s|{let t=lex(&s)?;let mut p=Parser{t,p:0};p.program().map(|_|println!("Syntax check passed: {f}"))}),
-        [c] if c=="version"=>{println!("VYRON 0.9.0");Ok(())},
+        [c,f] if c=="check"=>check_file(f),
+        [c] if c=="version"=>{println!("VYRON 0.10.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
@@ -374,4 +391,5 @@ mod tests{
     #[test] fn enum_duplicate_variant(){assert!(run_source("enum Color { Red, Red }").is_err());}
     #[test] fn enum_match_requires_enum(){assert!(run_source("match 1 { Color.Red => { print(1) } _ => { print(0) } }").is_err());}
     #[test] fn enum_non_exhaustive_match(){assert!(run_source("enum Color { Red, Blue }\nlet c = Color.Red\nmatch c { Color.Blue => { print(0) } }").is_err());}
+    #[test] fn import_parser_requires_string(){assert!(run_source("import math").is_err());}
 }
