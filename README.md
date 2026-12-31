@@ -1,23 +1,24 @@
 # VYRON
 
-**VYRON** is a compact, experimental programming language implemented in Rust. Its first milestone is a small, dependency-free interpreter with a deliberately minimal repository layout.
+**VYRON** is a compact, dependency-free experimental programming language implemented in Rust. The implementation intentionally keeps the compiler front end, interpreter, CLI, REPL and tests in one source file.
 
-## Current status — 0.2.0
+## Current status — 0.3.0
 
 Implemented:
 - Lexer and recursive-descent parser
-- Integer, string and boolean values
+- Integer, string, boolean and dynamic array values
 - Variables and assignment (`let` and `mut`)
-- Arithmetic, comparison and logical operators
+- Array literals, nested arrays and zero-based indexing
+- Array built-ins: `len`, `push`, `pop`
+- Arithmetic, comparison and short-circuit logical operators
 - Functions, parameters and return values
 - `if / else` and `while`
-- Built-ins: `print`, `str`, `len`
-- Main-function entry point
-- Interactive REPL
-- Execution and loop limits
-- Embedded unit tests
+- Built-ins: `print`, `str`, `len`, `push`, `pop`
+- Main-function entry point and interactive REPL
+- Execution-step and loop-iteration limits
+- Embedded unit tests for language behavior and runtime errors
 
-Not implemented yet: static type checking, ownership/borrow checking as language features, structs/enums, modules, async/concurrency, package registry, debugger, native machine-code backend, and WebAssembly backend. Rust's own memory safety protects the interpreter implementation; that is not the same as a VYRON ownership type system.
+Still planned: static type checking/inference, immutable-binding enforcement, structs/enums, modules, a bytecode VM, optimizer, native machine-code and WebAssembly backends, async/concurrency, package manager, debugger, formatter and language server. These are not shipped in 0.3.0.
 
 ## Requirements
 
@@ -34,23 +35,29 @@ cargo test
 cargo build --release
 ```
 
-## Example
+## Language example
 
 ```vy
-fn factorial(n) {
-    mut result = 1
-    mut i = 1
-    while i <= n {
-        result = result * i
+fn sum(values) {
+    mut total = 0
+    mut i = 0
+    while i < len(values) {
+        total = total + values[i]
         i = i + 1
     }
-    return result
+    return total
 }
 
 fn main() {
-    print("5! = " + factorial(5))
+    mut numbers = [10, 20, 30]
+    push(numbers, 40)
+    print("sum = " + sum(numbers))
+    print("last = " + pop(numbers))
+    print(numbers)
 }
 ```
+
+Arrays are zero-indexed. Indexing a non-array, using a non-integer/negative index, or reading beyond the array length returns a runtime error. `pop` on an empty array returns `unit`.
 
 ## CLI
 
@@ -64,23 +71,10 @@ fn main() {
 
 ## Compact architecture
 
-The implementation is intentionally concentrated in **one Rust source file**:
-
-- `src/main.rs` — CLI, lexer, parser, AST, interpreter, built-ins, REPL and tests.
+- `src/main.rs` — CLI, lexer, parser, AST, interpreter, arrays, built-ins, REPL and tests.
 - `examples/hello.vy` — runnable language example.
 - `vyron.toml` — project metadata.
 - `Cargo.toml` — Rust package manifest.
-
-## Roadmap
-
-1. Static types, type inference and diagnostics.
-2. Structs, enums, arrays and modules.
-3. Safer variable mutability and ownership rules.
-4. Bytecode VM and optimizer.
-5. Native backend and WebAssembly target.
-6. Async runtime, standard library, formatter and language server.
-
-These are planned milestones, not currently shipped capabilities.
 
 ## License
 
