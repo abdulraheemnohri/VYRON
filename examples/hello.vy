@@ -1,11 +1,12 @@
-// VYRON 0.8 — structs, typed bindings, arrays and control flow
+// VYRON 0.9 — structs, enums, pattern matching and typed functions
 
-struct Point { x: int, y: int }\n\nfn sum(values: array) -> int {
+struct Point { x: int, y: int }
+enum State { Ready, Running, Stopped }
+
+fn sum(values: array) -> int {
     mut total: int = 0
-    mut i = 0
-    while i < len(values) {
-        total = total + values[i]
-        i = i + 1
+    for value in values {
+        total = total + value
     }
     return total
 }
@@ -15,7 +16,17 @@ fn describe(value: int) -> string {
 }
 
 fn main() {
-    let origin = Point(0, 0)\n    print("Origin x: " + origin.x)\n\n    mut numbers: array = [10, 20, 30]
+    let origin = Point(0, 0)
+    print("Origin x: " + origin.x)
+
+    let state = State.Running
+    match state {
+        State.Ready => { print("Ready") }
+        State.Running => { print("Running") }
+        _ => { print("Stopped") }
+    }
+
+    mut numbers: array = [10, 20, 30]
     numbers[1] = 25
     push(numbers, 40)
 
@@ -35,6 +46,8 @@ fn main() {
         if value % 2 == 0 { print(value) }
     }
 
+    origin.x = 7
+    print("Updated origin x: " + origin.x)
     print("Removed: " + pop(numbers))
     print("After pop: " + numbers)
 }
