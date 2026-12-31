@@ -2,7 +2,7 @@
 
 **VYRON** is a compact, dependency-free experimental programming language implemented in Rust. Lexer, parser, interpreter, CLI, REPL and tests remain in one Rust source file.
 
-## Current status — 0.8.0
+## Current status — 0.9.0
 
 Implemented:
 - Lexer and recursive-descent parser
@@ -12,6 +12,7 @@ Implemented:
 - Type-safe reassignment: a binding retains its declared or inferred type
 - Typed function parameters and return annotations, e.g. `fn add(a: int, b: int) -> int`
 - Struct declarations with typed fields, positional constructors, field reads and field mutation
+- Enum declarations, named variants, enum values and `match` pattern matching with wildcard fallback
 - Array literals, nested arrays, zero-based indexing and indexed mutation
 - Array utilities: `len`, `push`, `pop`, `range`, `contains`
 - Runtime inspection: `type_of`
@@ -22,7 +23,7 @@ Implemented:
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior and error cases
 
-Not implemented yet: enums and pattern matching, modules/imports, compile-time static type checking, generic and collection-element types, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
+Not implemented yet: modules/imports, compile-time static type checking, generic and collection-element types, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
 
 ## Requirements
 
