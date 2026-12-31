@@ -254,9 +254,9 @@ impl Vm {
                     "push"=>{if vals.len()!=2{return Err("push expects an array and a value".into());}if let Value::Array(a)=&vals[0]{a.borrow_mut().push(vals[1].clone());Ok(Value::Unit)}else{Err("push expects an array as its first argument".into())}},
                     "pop"=>{if vals.len()!=1{return Err("pop expects one array".into());}if let Value::Array(a)=&vals[0]{Ok(a.borrow_mut().pop().unwrap_or(Value::Unit))}else{Err("pop expects an array".into())}},
                     "range"=>{if vals.len()!=1&&vals.len()!=2{return Err("range expects one or two integer arguments".into());}
-                        let (start,end)=if vals.len()==1{(0,match vals[0]{Value::Int(n)=>n,_=>return Err("range arguments must be integers".into())})}else{(match vals[0]{Value::Int(n)=>n,_=>return Err("range arguments must be integers".into())},match vals[1]{Value::Int(n)=>n,_=>return Err("range arguments must be integers".into())})};
+                        let (start,end)=if vals.len()==1{(0,match &vals[0]{Value::Int(n)=>*n,_=>return Err("range arguments must be integers".into())})}else{(match vals[0]{Value::Int(n)=>n,_=>return Err("range arguments must be integers".into())},match &vals[1]{Value::Int(n)=>*n,_=>return Err("range arguments must be integers".into())})};
                         if end<start{return Err("range end must be greater than or equal to start".into());}
-                        if end-start>100_000{return Err("range exceeds 100000 elements".into());}
+                        if end.checked_sub(start).ok_or("range size overflow")?>100_000{return Err("range exceeds 100000 elements".into());}
                         Ok(Value::Array(Rc::new(RefCell::new((start..end).map(Value::Int).collect()))))},
                     "type_of"=>{if vals.len()!=1{return Err("type_of expects one argument".into());}
                         Ok(Value::Str(match &vals[0]{Value::Int(_)=>"int",Value::Str(_)=>"string",Value::Bool(_)=>"bool",Value::Array(_)=>"array",Value::Unit=>"unit"}.into()))},
