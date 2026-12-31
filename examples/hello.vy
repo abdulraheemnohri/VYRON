@@ -1,4 +1,4 @@
-// VYRON 0.10 — structs, enums, pattern matching and typed functions
+// VYRON 0.11 — structs, enums, pattern matching and typed functions
 
 import "math.vy"
 
@@ -20,6 +20,10 @@ fn describe(value: int) -> string {
 fn main() {
     let origin = Point(0, 0)
     print("Origin x: " + origin.x)
+    assert(origin.x == 0, "origin must start at zero")
+    print("Absolute value: " + abs(-12))
+    print("Minimum: " + min(8, 3))
+    print("Maximum: " + max(8, 3))
 
     let state = State.Running
     match state {
