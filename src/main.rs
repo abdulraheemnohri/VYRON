@@ -262,7 +262,7 @@ fn main(){
     let a:Vec<String>=env::args().skip(1).collect();
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
-        [c,f] if c=="check"=>fs::read_to_string(f).map_err(|e|e.to_string()).and_then(|s|lex(&s).map(|_|println!("Syntax check passed: {f}"))),
+        [c,f] if c=="check"=>fs::read_to_string(f).map_err(|e|e.to_string()).and_then(|s|{let t=lex(&s)?;let mut p=Parser{t,p:0};p.program().map(|_|println!("Syntax check passed: {f}"))}),
         [c] if c=="version"=>{println!("VYRON 0.2.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
