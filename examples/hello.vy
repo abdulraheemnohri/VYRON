@@ -1,4 +1,4 @@
-// VYRON 0.4 — arrays, indexed assignment and built-ins
+// VYRON 0.5 — arrays, iteration, control flow and built-ins
 
 fn sum(values) {
     mut total = 0
@@ -20,6 +20,11 @@ fn main() {
     print("Contains 25: " + contains(numbers, 25))
     print("Type: " + type_of(numbers))
     print("Range: " + range(3))
+
+    print("Even values:")
+    for value in numbers {
+        if value % 2 == 0 { print(value) }
+    }
 
     print("Removed: " + pop(numbers))
     print("After pop: " + numbers)
