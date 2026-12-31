@@ -1,6 +1,6 @@
-// VYRON 0.7 — typed bindings, arrays and control flow
+// VYRON 0.8 — structs, typed bindings, arrays and control flow
 
-fn sum(values: array) -> int {
+struct Point { x: int, y: int }\n\nfn sum(values: array) -> int {
     mut total: int = 0
     mut i = 0
     while i < len(values) {
@@ -15,7 +15,7 @@ fn describe(value: int) -> string {
 }
 
 fn main() {
-    mut numbers: array = [10, 20, 30]
+    let origin = Point(0, 0)\n    print("Origin x: " + origin.x)\n\n    mut numbers: array = [10, 20, 30]
     numbers[1] = 25
     push(numbers, 40)
 
