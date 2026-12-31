@@ -4,7 +4,7 @@ use std::{cell::RefCell, collections::HashMap, env, fs, process, rc::Rc};
 enum Token {
     Number(i64), String(String), Ident(String),
     Plus, Minus, Star, Slash, Percent,
-    Equal, Colon, EqEq, Bang, BangEq, Less, LessEq, Greater, GreaterEq,
+    Equal, Colon, Arrow, EqEq, Bang, BangEq, Less, LessEq, Greater, GreaterEq,
     AndAnd, OrOr, LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Newline, Eof,
 }
 
@@ -30,6 +30,7 @@ fn lex(src: &str) -> Result<Vec<Token>, String> {
             '}' => { out.push(Token::RBrace); i += 1; }
             ',' => { out.push(Token::Comma); i += 1; }
             ':' => { out.push(Token::Colon); i += 1; }
+            '-' if c.get(i + 1) == Some(&'>') => { out.push(Token::Arrow); i += 2; }
             '=' if c.get(i + 1) == Some(&'=') => { out.push(Token::EqEq); i += 2; }
             '=' => { out.push(Token::Equal); i += 1; }
             '!' if c.get(i + 1) == Some(&'=') => { out.push(Token::BangEq); i += 2; }
@@ -76,7 +77,7 @@ enum Expr {
 #[derive(Clone, Debug)]
 enum Stmt {
     Let(String, Expr, bool, Option<String>), Assign(String, Expr), IndexAssign(Expr, Expr, Expr), Expr(Expr),
-    Function(String, Vec<String>, Vec<Stmt>), Return(Option<Expr>),
+    Function(String, Vec<(String,Option<String>)>, Option<String>, Vec<Stmt>), Return(Option<Expr>),
     If(Expr, Vec<Stmt>, Vec<Stmt>), While(Expr, Vec<Stmt>), For(String, Expr, Vec<Stmt>), Break, Continue,
 }
 
@@ -111,9 +112,9 @@ impl Parser {
             "fn" => {
                 self.take(); let name = self.ident()?; self.expect(Token::LParen)?;
                 let mut params = Vec::new();
-                if self.cur() != &Token::RParen { loop { params.push(self.ident()?); if !self.eat(&Token::Comma) { break; } } }
-                self.expect(Token::RParen)?; self.lines();
-                Ok(Stmt::Function(name, params, self.block()?))
+                if self.cur() != &Token::RParen { loop { let p=self.ident()?; let ty=if self.eat(&Token::Colon){Some(self.ident()?)}else{None}; if let Some(t)=&ty { if !["int","string","bool","array","unit"].contains(&t.as_str()) { return Err(format!("unknown parameter type '{t}'")); } } params.push((p,ty)); if !self.eat(&Token::Comma) { break; } } }
+                self.expect(Token::RParen)?; let return_type=if self.eat(&Token::Arrow){let t=self.ident()?;if !["int","string","bool","array","unit"].contains(&t.as_str()){return Err(format!("unknown return type '{t}'"));}Some(t)}else{None}; self.lines();
+                Ok(Stmt::Function(name, params, return_type, self.block()?))
             }
             "return" => {
                 self.take();
@@ -196,7 +197,7 @@ impl Value {
     fn type_name(&self) -> &'static str { match self { Self::Int(_)=>"int",Self::Str(_)=>"string",Self::Bool(_)=>"bool",Self::Array(_)=>"array",Self::Unit=>"unit" } }
 }
 #[derive(Clone)]
-struct Function { params: Vec<String>, body: Vec<Stmt> }
+struct Function { params: Vec<(String,Option<String>)>, return_type: Option<String>, body: Vec<Stmt> }
 enum Flow { Next, Return(Value), Break, Continue }
 
 struct Vm {
@@ -233,7 +234,7 @@ impl Vm {
                 else{return Err("indexed assignment requires an array".into());}
             }
             Stmt::Expr(e)=>{self.eval(e)?;}
-            Stmt::Function(n,p,b)=>{self.functions.insert(n.clone(),Function{params:p.clone(),body:b.clone()});}
+            Stmt::Function(n,p,r,b)=>{self.functions.insert(n.clone(),Function{params:p.clone(),return_type:r.clone(),body:b.clone()});}
             Stmt::Return(e)=>return Ok(Flow::Return(if let Some(x)=e {self.eval(x)?} else {Value::Unit})),
             Stmt::If(c,a,b)=>{let branch=if self.eval(c)?.truthy()? {a} else {b};self.push_scope();let f=self.exec(branch);self.pop_scope();match f? {Flow::Return(v)=>return Ok(Flow::Return(v)),Flow::Break=>return Ok(Flow::Break),Flow::Continue=>return Ok(Flow::Continue),Flow::Next=>{}}}
             Stmt::While(c,b)=>{let mut guard=0;while self.eval(c)?.truthy()? {guard+=1;if guard>100_000{return Err("loop iteration limit exceeded".into());}self.push_scope();let f=self.exec(b);self.pop_scope();match f? {Flow::Return(v)=>return Ok(Flow::Return(v)),Flow::Break=>break,Flow::Continue|Flow::Next=>{}}}}
@@ -274,8 +275,8 @@ impl Vm {
                     "contains"=>{if vals.len()!=2{return Err("contains expects an array and a value".into());}
                         if let Value::Array(a)=&vals[0]{Ok(Value::Bool(a.borrow().contains(&vals[1])))}else{Err("contains expects an array as its first argument".into())}},
                     _=>{let f=self.functions.get(name).cloned().ok_or_else(||format!("unknown function '{name}'"))?;if vals.len()!=f.params.len(){return Err(format!("function '{name}' expects {} arguments",f.params.len()));}
-                        self.push_scope();for (p,v) in f.params.iter().zip(vals){self.define(p.clone(),v,false,None)?;}
-                        let r=self.exec(&f.body);self.pop_scope();match r?{Flow::Return(v)=>Ok(v),Flow::Next=>Ok(Value::Unit),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into())}
+                        self.push_scope();for ((p,ty),v) in f.params.iter().zip(vals){self.define(p.clone(),v,false,ty.clone())?;}
+                        let r=self.exec(&f.body);self.pop_scope();let result=match r?{Flow::Return(v)=>v,Flow::Next=>Value::Unit,Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into())};if let Some(expected)=&f.return_type {if result.type_name()!=expected{return Err(format!("return type mismatch in '{name}': expected {expected}, found {}",result.type_name()));}}Ok(result)
                     }
                 }
             }
@@ -304,7 +305,7 @@ fn run_file(path:&str)->Result<(),String>{
     let src=fs::read_to_string(path).map_err(|e|format!("cannot read {path}: {e}"))?;
     for line in run_source(&src)? {println!("{line}");}Ok(())
 }
-fn usage(){println!("VYRON 0.6.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed let/mut bindings, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.7.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
     println!("VYRON 0.6.0 REPL — type :quit to exit");
@@ -348,6 +349,10 @@ mod tests{
     #[test] fn inferred_type_rejects_reassignment(){assert!(run_source("mut count = 8\ncount = \"eight\"").is_err());}
     #[test] fn annotated_mutable_assignment(){assert_eq!(run_source("mut label: string = \"a\"\nlabel = \"b\"\nprint(label)").unwrap(),vec!["b"]);}
     #[test] fn unknown_type_rejected(){assert!(run_source("let x: number = 1").is_err());}
+    #[test] fn typed_function_parameters(){assert_eq!(run_source("fn twice(x: int) -> int { return x * 2 }\nprint(twice(6))").unwrap(),vec!["12"]);}
+    #[test] fn typed_function_rejects_argument(){assert!(run_source("fn twice(x: int) -> int { return x * 2 }\nprint(twice(\"six\"))").is_err());}
+    #[test] fn typed_function_rejects_return(){assert!(run_source("fn wrong() -> int { return \"bad\" }\nprint(wrong())").is_err());}
+    #[test] fn typed_function_unit_return(){assert!(run_source("fn nothing() -> unit { print(\"ok\") }\nnothing()").is_ok());}
     #[test] fn function_local_mutability_scope(){assert_eq!(run_source("fn work() { mut x: int = 1\nx = 3\nprint(x) }\nwork()").unwrap(),vec!["3"]);}
     #[test] fn function_scopes_do_not_leak_types(){assert!(run_source("fn work() { mut x: int = 1 }\nwork()\nx = 2").is_err());}
 }
