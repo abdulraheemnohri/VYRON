@@ -2,7 +2,7 @@
 
 **VYRON** is a compact, dependency-free experimental programming language implemented in Rust. Lexer, parser, interpreter, CLI, REPL and tests remain in one Rust source file.
 
-## Current status — 0.10.0
+## Current status — 0.11.0
 
 Implemented:
 - Lexer and recursive-descent parser
@@ -20,9 +20,11 @@ Implemented:
 - Arithmetic, comparison and short-circuit logical operators
 - Functions, parameters and return values
 - `if / else`, `while`, array-based `for`, `break` and `continue`
-- Built-ins: `print`, `str`
+- Built-ins: `print`, `str`, `assert`, `abs`, `min`, `max`
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior and error cases
+
+The 0.11 standard utility additions are `assert(condition, optional_message)`, `abs(integer)`, `min(integer, integer)` and `max(integer, integer)`. Assertion failures stop execution with a clear error; integer absolute-value overflow is rejected.
 
 Not implemented yet: module namespaces and visibility controls, compile-time static type checking, generic and collection-element types, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
 
