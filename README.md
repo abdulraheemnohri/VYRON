@@ -2,7 +2,7 @@
 
 **VYRON** is a compact, dependency-free experimental programming language implemented in Rust. Lexer, parser, interpreter, CLI, REPL and tests remain in one Rust source file.
 
-## Current status — 0.9.0
+## Current status — 0.10.0
 
 Implemented:
 - Lexer and recursive-descent parser
@@ -13,6 +13,7 @@ Implemented:
 - Typed function parameters and return annotations, e.g. `fn add(a: int, b: int) -> int`
 - Struct declarations with typed fields, positional constructors, field reads and field mutation
 - Enum declarations, named variants, enum values and `match` pattern matching with wildcard fallback
+- Relative local source imports, recursive dependency loading, duplicate-import suppression and import-cycle detection
 - Array literals, nested arrays, zero-based indexing and indexed mutation
 - Array utilities: `len`, `push`, `pop`, `range`, `contains`
 - Runtime inspection: `type_of`
@@ -23,7 +24,7 @@ Implemented:
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior and error cases
 
-Not implemented yet: modules/imports, compile-time static type checking, generic and collection-element types, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
+Not implemented yet: module namespaces and visibility controls, compile-time static type checking, generic and collection-element types, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
 
 ## Requirements
 
@@ -59,7 +60,7 @@ fn main() {
 }
 ```
 
-Struct fields are declared with primitive type annotations and initialized positionally, for example `Point(10, 20)`. Fields can be read with dot access and updated with assignment. Enums currently contain unit variants (no payload). A variant is referenced as `State.Running`. A `match` arm uses `VariantType.VariantName => { ... }`; `_` is the wildcard fallback. Matching is checked at runtime, and a missing matching arm without a wildcard produces a runtime error.
+Struct fields are declared with primitive type annotations and initialized positionally, for example `Point(10, 20)`. Fields can be read with dot access and updated with assignment. Enums currently contain unit variants (no payload). A variant is referenced as `State.Running`. A `match` arm uses `VariantType.VariantName => { ... }`; `_` is the wildcard fallback. Matching is checked at runtime, and a missing matching arm without a wildcard produces a runtime error. A top-level `import "math.vy"` loads a local source file relative to the importing file. Imported declarations are merged into the current global scope; namespace aliases, visibility modifiers and package registries are not implemented yet.
 ## CLI
 
 | Command | Description |
