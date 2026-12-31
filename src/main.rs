@@ -4,7 +4,7 @@ use std::{cell::RefCell, collections::HashMap, env, fs, process, rc::Rc};
 enum Token {
     Number(i64), String(String), Ident(String),
     Plus, Minus, Star, Slash, Percent,
-    Equal, Colon, Arrow, EqEq, Bang, BangEq, Less, LessEq, Greater, GreaterEq,
+    Equal, Colon, Arrow, FatArrow, EqEq, Bang, BangEq, Less, LessEq, Greater, GreaterEq,
     AndAnd, OrOr, LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Dot, Newline, Eof,
 }
 
@@ -32,6 +32,7 @@ fn lex(src: &str) -> Result<Vec<Token>, String> {
             ',' => { out.push(Token::Comma); i += 1; }
             '.' => { out.push(Token::Dot); i += 1; }
             ':' => { out.push(Token::Colon); i += 1; }
+            '=' if c.get(i + 1) == Some(&'>') => { out.push(Token::FatArrow); i += 2; }
             '=' if c.get(i + 1) == Some(&'=') => { out.push(Token::EqEq); i += 2; }
             '=' => { out.push(Token::Equal); i += 1; }
             '!' if c.get(i + 1) == Some(&'=') => { out.push(Token::BangEq); i += 2; }
@@ -76,9 +77,11 @@ enum Expr {
     Call(String, Vec<Expr>), Array(Vec<Expr>), Index(Box<Expr>, Box<Expr>), Field(Box<Expr>, String),
 }
 #[derive(Clone, Debug)]
+enum Pattern { Wildcard, Variant(String,String) }
+#[derive(Clone, Debug)]
 enum Stmt {
     Let(String, Expr, bool, Option<String>), Assign(String, Expr), IndexAssign(Expr, Expr, Expr), Expr(Expr),
-    Function(String, Vec<(String,Option<String>)>, Option<String>, Vec<Stmt>), Struct(String, Vec<(String,Option<String>)>), FieldAssign(Expr, String, Expr), Return(Option<Expr>),
+    Function(String, Vec<(String,Option<String>)>, Option<String>, Vec<Stmt>), Struct(String, Vec<(String,Option<String>)>), Enum(String, Vec<String>), Match(Expr, Vec<(Pattern,Vec<Stmt>)>), FieldAssign(Expr, String, Expr), Return(Option<Expr>),
     If(Expr, Vec<Stmt>, Vec<Stmt>), While(Expr, Vec<Stmt>), For(String, Expr, Vec<Stmt>), Break, Continue,
 }
 
@@ -110,6 +113,8 @@ impl Parser {
         let kw = match self.cur() { Token::Ident(s) => s.as_str(), _ => "" };
         match kw {
             "let" | "mut" => { let is_mut = kw == "mut"; self.take(); let n = self.ident()?; let annotation = if self.eat(&Token::Colon) { Some(self.ident()?) } else { None }; if let Some(t) = &annotation { if !["int","string","bool","array","unit"].contains(&t.as_str()) { return Err(format!("unknown type '{t}'; expected int, string, bool, array or unit")); } } self.expect(Token::Equal)?; Ok(Stmt::Let(n, self.expr()?, is_mut, annotation)) }
+            "enum" => { self.take(); let name=self.ident()?; self.expect(Token::LBrace)?; self.lines(); let mut variants=Vec::new(); while self.cur()!=&Token::RBrace && self.cur()!=&Token::Eof { let v=self.ident()?; if variants.contains(&v){return Err(format!("duplicate enum variant '{v}'"));} variants.push(v); if !self.eat(&Token::Comma){self.lines();} } self.expect(Token::RBrace)?; if variants.is_empty(){return Err(format!("enum '{name}' must declare at least one variant"));} Ok(Stmt::Enum(name,variants)) }
+            "match" => { self.take(); let value=self.expr()?; self.lines(); self.expect(Token::LBrace)?; self.lines(); let mut arms=Vec::new(); while self.cur()!=&Token::RBrace && self.cur()!=&Token::Eof { let pattern=if matches!(self.cur(),Token::Ident(s) if s=="_"){self.take();Pattern::Wildcard}else{let ty=self.ident()?;self.expect(Token::Dot)?;let variant=self.ident()?;Pattern::Variant(ty,variant)}; self.expect(Token::FatArrow)?; self.lines(); let body=self.block()?; arms.push((pattern,body)); self.lines(); self.eat(&Token::Comma); self.lines(); } self.expect(Token::RBrace)?; if arms.is_empty(){return Err("match requires at least one arm".into());} Ok(Stmt::Match(value,arms)) }
             "struct" => { self.take(); let name=self.ident()?; self.expect(Token::LBrace)?; self.lines(); let mut fields=Vec::new(); while self.cur()!=&Token::RBrace && self.cur()!=&Token::Eof { let field=self.ident()?; self.expect(Token::Colon)?; let ty=self.ident()?; if !["int","string","bool","array","unit"].contains(&ty.as_str()) { return Err(format!("unknown struct field type '{ty}'")); } if fields.iter().any(|(existing,_)| existing==&field) { return Err(format!("duplicate field '{field}' in struct '{name}'")); } fields.push((field,Some(ty))); if !self.eat(&Token::Comma) { self.lines(); } } self.expect(Token::RBrace)?; Ok(Stmt::Struct(name,fields)) }
             "fn" => {
                 self.take(); let name = self.ident()?; self.expect(Token::LParen)?;
@@ -187,11 +192,11 @@ impl Parser {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Value { Int(i64), Str(String), Bool(bool), Array(Rc<RefCell<Vec<Value>>>), Struct(String,Rc<RefCell<HashMap<String,Value>>>), Unit }
+enum Value { Int(i64), Str(String), Bool(bool), Array(Rc<RefCell<Vec<Value>>>), Struct(String,Rc<RefCell<HashMap<String,Value>>>), Enum(String,String), Unit }
 impl Value {
-    fn show(&self) -> String { match self { Self::Int(n)=>n.to_string(), Self::Str(s)=>s.clone(), Self::Bool(b)=>b.to_string(), Self::Array(a)=>format!("[{}]", a.borrow().iter().map(Value::show).collect::<Vec<_>>().join(", ")), Self::Struct(name,fields)=>format!("{} {{ {} }}",name,fields.borrow().iter().map(|(k,v)|format!("{k}: {}",v.show())).collect::<Vec<_>>().join(", ")), Self::Unit=>"unit".into() } }
+    fn show(&self) -> String { match self { Self::Int(n)=>n.to_string(), Self::Str(s)=>s.clone(), Self::Bool(b)=>b.to_string(), Self::Array(a)=>format!("[{}]", a.borrow().iter().map(Value::show).collect::<Vec<_>>().join(", ")), Self::Struct(name,fields)=>format!("{} {{ {} }}",name,fields.borrow().iter().map(|(k,v)|format!("{k}: {}",v.show())).collect::<Vec<_>>().join(", ")), Self::Enum(name,variant)=>format!("{name}.{variant}"), Self::Unit=>"unit".into() } }
     fn truthy(&self) -> Result<bool,String> { if let Self::Bool(b)=self { Ok(*b) } else { Err("condition must be bool".into()) } }
-    fn type_name(&self) -> &'static str { match self { Self::Int(_)=>"int",Self::Str(_)=>"string",Self::Bool(_)=>"bool",Self::Array(_)=>"array",Self::Struct(_,_)=>"struct",Self::Unit=>"unit" } }
+    fn type_name(&self) -> &'static str { match self { Self::Int(_)=>"int",Self::Str(_)=>"string",Self::Bool(_)=>"bool",Self::Array(_)=>"array",Self::Struct(_,_)=>"struct",Self::Enum(_,_)=>"enum",Self::Unit=>"unit" } }
 }
 #[derive(Clone)]
 struct Function { params: Vec<(String,Option<String>)>, return_type: Option<String>, body: Vec<Stmt> }
@@ -203,11 +208,12 @@ struct Vm {
     types: Vec<HashMap<String,String>>,
     functions: HashMap<String,Function>,
     structs: HashMap<String,Vec<(String,Option<String>)>>,
+    enums: HashMap<String,Vec<String>>,
     output: Vec<String>,
     steps: u64,
 }
 impl Vm {
-    fn new() -> Self { Self { scopes: vec![HashMap::new()], mutable: vec![HashMap::new()], types: vec![HashMap::new()], functions: HashMap::new(), structs: HashMap::new(), output: Vec::new(), steps: 0 } }
+    fn new() -> Self { Self { scopes: vec![HashMap::new()], mutable: vec![HashMap::new()], types: vec![HashMap::new()], functions: HashMap::new(), structs: HashMap::new(), enums: HashMap::new(), output: Vec::new(), steps: 0 } }
     fn get(&self,n:&str)->Result<Value,String> {
         for s in self.scopes.iter().rev() { if let Some(v)=s.get(n) { return Ok(v.clone()); } }
         Err(format!("undefined variable '{n}'"))
@@ -232,7 +238,9 @@ impl Vm {
                 else{return Err("indexed assignment requires an array".into());}
             }
             Stmt::Expr(e)=>{self.eval(e)?;}
-            Stmt::Struct(n,fields)=>{if self.structs.contains_key(n){return Err(format!("struct '{n}' is already defined"));}self.structs.insert(n.clone(),fields.clone());}
+            Stmt::Struct(n,fields)=>{if self.structs.contains_key(n)||self.enums.contains_key(n){return Err(format!("type '{n}' is already defined"));}self.structs.insert(n.clone(),fields.clone());}
+            Stmt::Enum(n,variants)=>{if self.structs.contains_key(n)||self.enums.contains_key(n){return Err(format!("type '{n}' is already defined"));}self.enums.insert(n.clone(),variants.clone());}
+            Stmt::Match(value,arms)=>{let v=self.eval(value)?;let mut selected=None;let mut fallback=None;for (pattern,body) in arms{match pattern{Pattern::Wildcard=>fallback=Some(body),Pattern::Variant(name,variant)=>{if let Value::Enum(actual,tag)=&v{if actual==name&&tag==variant{selected=Some(body);break;}}else{return Err("enum match requires an enum value".into());}}}}let body=selected.or(fallback).ok_or_else(||format!("non-exhaustive match for {}",v.show()))?;self.push_scope();let flow=self.exec(body);self.pop_scope();match flow?{Flow::Next=>{},Flow::Return(x)=>return Ok(Flow::Return(x)),Flow::Break=>return Ok(Flow::Break),Flow::Continue=>return Ok(Flow::Continue)}}
             Stmt::FieldAssign(object,field,value)=>{let target=self.eval(object)?;let v=self.eval(value)?;if let Value::Struct(_,fields)=target{if !fields.borrow().contains_key(field){return Err(format!("unknown struct field '{field}'"));}let expected=fields.borrow()[field].type_name();if expected!=v.type_name(){return Err(format!("field '{field}' expects {expected}, found {}",v.type_name()));}fields.borrow_mut().insert(field.clone(),v);}else{return Err("field assignment requires a struct instance".into());}}
             Stmt::Function(n,p,r,b)=>{self.functions.insert(n.clone(),Function{params:p.clone(),return_type:r.clone(),body:b.clone()});}
             Stmt::Return(e)=>return Ok(Flow::Return(if let Some(x)=e {self.eval(x)?} else {Value::Unit})),
@@ -248,7 +256,7 @@ impl Vm {
         match e {
             Expr::Int(n)=>Ok(Value::Int(*n)),Expr::Str(s)=>Ok(Value::Str(s.clone())),Expr::Bool(b)=>Ok(Value::Bool(*b)),Expr::Var(n)=>self.get(n),
             Expr::Array(items)=>Ok(Value::Array(Rc::new(RefCell::new(items.iter().map(|x|self.eval(x)).collect::<Result<Vec<_>,_>>()?)))),
-            Expr::Field(target,field)=>{let value=self.eval(target)?;if let Value::Struct(_,fields)=value{fields.borrow().get(field).cloned().ok_or_else(||format!("unknown struct field '{field}'"))}else{Err("field access requires a struct instance".into())}},
+            Expr::Field(target,field)=>{if let Expr::Var(type_name)=target.as_ref(){if let Some(variants)=self.enums.get(type_name){if variants.contains(field){return Ok(Value::Enum(type_name.clone(),field.clone()));}return Err(format!("unknown variant '{field}' for enum '{type_name}'"));}}let value=self.eval(target)?;if let Value::Struct(_,fields)=value{fields.borrow().get(field).cloned().ok_or_else(||format!("unknown struct field '{field}'"))}else{Err("field access requires a struct instance".into())}},
             Expr::Index(target,index)=>{
                 let value=self.eval(target)?;let idx=self.eval(index)?;
                 let i=match idx{Value::Int(n) if n>=0=>n as usize,Value::Int(_)=>return Err("array index cannot be negative".into()),_=>return Err("array index must be an integer".into())};
@@ -273,7 +281,7 @@ impl Vm {
                         if end.checked_sub(start).ok_or("range size overflow")?>100_000{return Err("range exceeds 100000 elements".into());}
                         Ok(Value::Array(Rc::new(RefCell::new((start..end).map(Value::Int).collect()))))},
                     "type_of"=>{if vals.len()!=1{return Err("type_of expects one argument".into());}
-                        Ok(Value::Str(match &vals[0]{Value::Int(_)=>"int",Value::Str(_)=>"string",Value::Bool(_)=>"bool",Value::Array(_)=>"array",Value::Struct(_,_)=>"struct",Value::Unit=>"unit"}.into()))},
+                        Ok(Value::Str(match &vals[0]{Value::Int(_)=>"int",Value::Str(_)=>"string",Value::Bool(_)=>"bool",Value::Array(_)=>"array",Value::Struct(_,_)=>"struct",Value::Enum(_,_)=>"enum",Value::Unit=>"unit"}.into()))},
                     "contains"=>{if vals.len()!=2{return Err("contains expects an array and a value".into());}
                         if let Value::Array(a)=&vals[0]{Ok(Value::Bool(a.borrow().contains(&vals[1])))}else{Err("contains expects an array as its first argument".into())}},
                     _=>{let f=self.functions.get(name).cloned().ok_or_else(||format!("unknown function '{name}'"))?;if vals.len()!=f.params.len(){return Err(format!("function '{name}' expects {} arguments",f.params.len()));}
@@ -307,10 +315,10 @@ fn run_file(path:&str)->Result<(),String>{
     let src=fs::read_to_string(path).map_err(|e|format!("cannot read {path}: {e}"))?;
     for line in run_source(&src)? {println!("{line}");}Ok(())
 }
-fn usage(){println!("VYRON 0.8.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs and fields, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.9.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums and pattern matching, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.8.0 REPL — type :quit to exit");
+    println!("VYRON 0.9.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -319,7 +327,7 @@ fn main(){
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>fs::read_to_string(f).map_err(|e|e.to_string()).and_then(|s|{let t=lex(&s)?;let mut p=Parser{t,p:0};p.program().map(|_|println!("Syntax check passed: {f}"))}),
-        [c] if c=="version"=>{println!("VYRON 0.8.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.9.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
@@ -361,4 +369,9 @@ mod tests{
     #[test] fn struct_field_mutation(){assert_eq!(run_source("struct Point { x: int }\nfn main() { let p = Point(1)\np.x = 9\nprint(p.x) }").unwrap(),vec!["9"]);}
     #[test] fn struct_constructor_type_check(){assert!(run_source("struct Point { x: int }\nlet p = Point(\"bad\")").is_err());}
     #[test] fn unknown_struct_field(){assert!(run_source("struct Point { x: int }\nlet p = Point(1)\nprint(p.z)").is_err());}
+    #[test] fn enum_variant_and_match(){assert_eq!(run_source("enum Color { Red, Green, Blue }\nfn main() { let c = Color.Green\nmatch c { Color.Red => { print(\"red\") } Color.Green => { print(\"green\") } _ => { print(\"other\") } } }").unwrap(),vec!["green"]);}
+    #[test] fn enum_unknown_variant(){assert!(run_source("enum Color { Red, Blue }\nlet c = Color.Green").is_err());}
+    #[test] fn enum_duplicate_variant(){assert!(run_source("enum Color { Red, Red }").is_err());}
+    #[test] fn enum_match_requires_enum(){assert!(run_source("match 1 { Color.Red => { print(1) } _ => { print(0) } }").is_err());}
+    #[test] fn enum_non_exhaustive_match(){assert!(run_source("enum Color { Red, Blue }\nlet c = Color.Red\nmatch c { Color.Blue => { print(0) } }").is_err());}
 }
