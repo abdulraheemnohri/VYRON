@@ -18,6 +18,7 @@ fn lex(src: &str) -> Result<Vec<Token>, String> {
             '\n' | ';' => { out.push(Token::Newline); i += 1; }
             '/' if c.get(i + 1) == Some(&'/') => { while i < c.len() && c[i] != '\n' { i += 1; } }
             '+' => { out.push(Token::Plus); i += 1; }
+            '-' if c.get(i + 1) == Some(&'>') => { out.push(Token::Arrow); i += 2; }
             '-' => { out.push(Token::Minus); i += 1; }
             '*' => { out.push(Token::Star); i += 1; }
             '%' => { out.push(Token::Percent); i += 1; }
@@ -31,7 +32,6 @@ fn lex(src: &str) -> Result<Vec<Token>, String> {
             ',' => { out.push(Token::Comma); i += 1; }
             '.' => { out.push(Token::Dot); i += 1; }
             ':' => { out.push(Token::Colon); i += 1; }
-            '-' if c.get(i + 1) == Some(&'>') => { out.push(Token::Arrow); i += 2; }
             '=' if c.get(i + 1) == Some(&'=') => { out.push(Token::EqEq); i += 2; }
             '=' => { out.push(Token::Equal); i += 1; }
             '!' if c.get(i + 1) == Some(&'=') => { out.push(Token::BangEq); i += 2; }
@@ -110,7 +110,7 @@ impl Parser {
         let kw = match self.cur() { Token::Ident(s) => s.as_str(), _ => "" };
         match kw {
             "let" | "mut" => { let is_mut = kw == "mut"; self.take(); let n = self.ident()?; let annotation = if self.eat(&Token::Colon) { Some(self.ident()?) } else { None }; if let Some(t) = &annotation { if !["int","string","bool","array","unit"].contains(&t.as_str()) { return Err(format!("unknown type '{t}'; expected int, string, bool, array or unit")); } } self.expect(Token::Equal)?; Ok(Stmt::Let(n, self.expr()?, is_mut, annotation)) }
-            "struct" => { self.take(); let name=self.ident()?; self.expect(Token::LBrace)?; self.lines(); let mut fields=Vec::new(); while self.cur()!=&Token::RBrace && self.cur()!=&Token::Eof { let field=self.ident()?; self.expect(Token::Colon)?; let ty=self.ident()?; if !["int","string","bool","array","unit"].contains(&ty.as_str()) { return Err(format!("unknown struct field type '{ty}'")); } fields.push((field,Some(ty))); if !self.eat(&Token::Comma) { self.lines(); } } self.expect(Token::RBrace)?; Ok(Stmt::Struct(name,fields)) }
+            "struct" => { self.take(); let name=self.ident()?; self.expect(Token::LBrace)?; self.lines(); let mut fields=Vec::new(); while self.cur()!=&Token::RBrace && self.cur()!=&Token::Eof { let field=self.ident()?; self.expect(Token::Colon)?; let ty=self.ident()?; if !["int","string","bool","array","unit"].contains(&ty.as_str()) { return Err(format!("unknown struct field type '{ty}'")); } if fields.iter().any(|(existing,_)| existing==&field) { return Err(format!("duplicate field '{field}' in struct '{name}'")); } fields.push((field,Some(ty))); if !self.eat(&Token::Comma) { self.lines(); } } self.expect(Token::RBrace)?; Ok(Stmt::Struct(name,fields)) }
             "fn" => {
                 self.take(); let name = self.ident()?; self.expect(Token::LParen)?;
                 let mut params = Vec::new();
