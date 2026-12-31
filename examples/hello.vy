@@ -1,7 +1,7 @@
-// VYRON 0.5 — arrays, iteration, control flow and built-ins
+// VYRON 0.6 — typed bindings, arrays and control flow
 
 fn sum(values) {
-    mut total = 0
+    mut total: int = 0
     mut i = 0
     while i < len(values) {
         total = total + values[i]
@@ -11,10 +11,14 @@ fn sum(values) {
 }
 
 fn main() {
-    mut numbers = [10, 20, 30]
+    mut numbers: array = [10, 20, 30]
     numbers[1] = 25
     push(numbers, 40)
 
+    let language: string = "VYRON"
+    let stable: bool = true
+    print("Language: " + language)
+    print("Typed bindings: " + stable)
     print("Values: " + numbers)
     print("Sum: " + sum(numbers))
     print("Contains 25: " + contains(numbers, 25))
