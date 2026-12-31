@@ -4,7 +4,7 @@ use std::{cell::RefCell, collections::HashMap, env, fs, process, rc::Rc};
 enum Token {
     Number(i64), String(String), Ident(String),
     Plus, Minus, Star, Slash, Percent,
-    Equal, EqEq, Bang, BangEq, Less, LessEq, Greater, GreaterEq,
+    Equal, Colon, EqEq, Bang, BangEq, Less, LessEq, Greater, GreaterEq,
     AndAnd, OrOr, LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Newline, Eof,
 }
 
@@ -29,6 +29,7 @@ fn lex(src: &str) -> Result<Vec<Token>, String> {
             ']' => { out.push(Token::RBracket); i += 1; }
             '}' => { out.push(Token::RBrace); i += 1; }
             ',' => { out.push(Token::Comma); i += 1; }
+            ':' => { out.push(Token::Colon); i += 1; }
             '=' if c.get(i + 1) == Some(&'=') => { out.push(Token::EqEq); i += 2; }
             '=' => { out.push(Token::Equal); i += 1; }
             '!' if c.get(i + 1) == Some(&'=') => { out.push(Token::BangEq); i += 2; }
@@ -74,7 +75,7 @@ enum Expr {
 }
 #[derive(Clone, Debug)]
 enum Stmt {
-    Let(String, Expr, bool), Assign(String, Expr), IndexAssign(Expr, Expr, Expr), Expr(Expr),
+    Let(String, Expr, bool, Option<String>), Assign(String, Expr), IndexAssign(Expr, Expr, Expr), Expr(Expr),
     Function(String, Vec<String>, Vec<Stmt>), Return(Option<Expr>),
     If(Expr, Vec<Stmt>, Vec<Stmt>), While(Expr, Vec<Stmt>), For(String, Expr, Vec<Stmt>), Break, Continue,
 }
@@ -106,7 +107,7 @@ impl Parser {
     fn statement(&mut self) -> Result<Stmt, String> {
         let kw = match self.cur() { Token::Ident(s) => s.as_str(), _ => "" };
         match kw {
-            "let" | "mut" => { let is_mut = kw == "mut"; self.take(); let n = self.ident()?; self.expect(Token::Equal)?; Ok(Stmt::Let(n, self.expr()?, is_mut)) }
+            "let" | "mut" => { let is_mut = kw == "mut"; self.take(); let n = self.ident()?; let annotation = if self.eat(&Token::Colon) { Some(self.ident()?) } else { None }; if let Some(t) = &annotation { if !["int","string","bool","array","unit"].contains(&t.as_str()) { return Err(format!("unknown type '{t}'; expected int, string, bool, array or unit")); } } self.expect(Token::Equal)?; Ok(Stmt::Let(n, self.expr()?, is_mut, annotation)) }
             "fn" => {
                 self.take(); let name = self.ident()?; self.expect(Token::LParen)?;
                 let mut params = Vec::new();
@@ -192,6 +193,7 @@ enum Value { Int(i64), Str(String), Bool(bool), Array(Rc<RefCell<Vec<Value>>>), 
 impl Value {
     fn show(&self) -> String { match self { Self::Int(n)=>n.to_string(), Self::Str(s)=>s.clone(), Self::Bool(b)=>b.to_string(), Self::Array(a)=>format!("[{}]", a.borrow().iter().map(Value::show).collect::<Vec<_>>().join(", ")), Self::Unit=>"unit".into() } }
     fn truthy(&self) -> Result<bool,String> { if let Self::Bool(b)=self { Ok(*b) } else { Err("condition must be bool".into()) } }
+    fn type_name(&self) -> &'static str { match self { Self::Int(_)=>"int",Self::Str(_)=>"string",Self::Bool(_)=>"bool",Self::Array(_)=>"array",Self::Unit=>"unit" } }
 }
 #[derive(Clone)]
 struct Function { params: Vec<String>, body: Vec<Stmt> }
@@ -200,27 +202,28 @@ enum Flow { Next, Return(Value), Break, Continue }
 struct Vm {
     scopes: Vec<HashMap<String,Value>>,
     mutable: Vec<HashMap<String,bool>>,
+    types: Vec<HashMap<String,String>>,
     functions: HashMap<String,Function>,
     output: Vec<String>,
     steps: u64,
 }
 impl Vm {
-    fn new() -> Self { Self { scopes: vec![HashMap::new()], mutable: vec![HashMap::new()], functions: HashMap::new(), output: Vec::new(), steps: 0 } }
+    fn new() -> Self { Self { scopes: vec![HashMap::new()], mutable: vec![HashMap::new()], types: vec![HashMap::new()], functions: HashMap::new(), output: Vec::new(), steps: 0 } }
     fn get(&self,n:&str)->Result<Value,String> {
         for s in self.scopes.iter().rev() { if let Some(v)=s.get(n) { return Ok(v.clone()); } }
         Err(format!("undefined variable '{n}'"))
     }
-    fn define(&mut self,n:String,v:Value,is_mut:bool) { self.scopes.last_mut().unwrap().insert(n.clone(),v); self.mutable.last_mut().unwrap().insert(n,is_mut); }
+    fn define(&mut self,n:String,v:Value,is_mut:bool,annotation:Option<String>) -> Result<(),String> { let actual=v.type_name(); if let Some(expected)=&annotation { if expected!=actual { return Err(format!("type mismatch for '{n}': expected {expected}, found {actual}")); } } self.scopes.last_mut().unwrap().insert(n.clone(),v); self.mutable.last_mut().unwrap().insert(n.clone(),is_mut); self.types.last_mut().unwrap().insert(n,annotation.unwrap_or_else(||actual.into())); Ok(()) }
     fn assign(&mut self,n:&str,v:Value)->Result<(),String> {
-        for i in (0..self.scopes.len()).rev() { if self.scopes[i].contains_key(n) { if !self.mutable[i].get(n).copied().unwrap_or(false) { return Err(format!("cannot assign immutable variable '{n}'; declare it with mut")); } self.scopes[i].insert(n.into(),v); return Ok(()); } }
+        for i in (0..self.scopes.len()).rev() { if self.scopes[i].contains_key(n) { if !self.mutable[i].get(n).copied().unwrap_or(false) { return Err(format!("cannot assign immutable variable '{n}'; declare it with mut")); } let expected=self.types[i].get(n).map(String::as_str).unwrap_or("unit"); if expected!=v.type_name() { return Err(format!("type mismatch assigning '{n}': expected {expected}, found {}",v.type_name())); } self.scopes[i].insert(n.into(),v); return Ok(()); } }
         Err(format!("cannot assign undefined variable '{n}'"))
     }
-    fn push_scope(&mut self) { self.scopes.push(HashMap::new()); self.mutable.push(HashMap::new()); }
-    fn pop_scope(&mut self) { self.scopes.pop(); self.mutable.pop(); }
+    fn push_scope(&mut self) { self.scopes.push(HashMap::new()); self.mutable.push(HashMap::new()); self.types.push(HashMap::new()); }
+    fn pop_scope(&mut self) { self.scopes.pop(); self.mutable.pop(); self.types.pop(); }
     fn tick(&mut self)->Result<(),String> { self.steps+=1; if self.steps>1_000_000 { Err("execution step limit exceeded".into()) } else { Ok(()) } }
     fn exec(&mut self, ss:&[Stmt])->Result<Flow,String> {
         for s in ss { self.tick()?; match s {
-            Stmt::Let(n,e,is_mut)=>{let v=self.eval(e)?;self.define(n.clone(),v,*is_mut);}
+            Stmt::Let(n,e,is_mut,annotation)=>{let v=self.eval(e)?;self.define(n.clone(),v,*is_mut,annotation.clone())?;}
             Stmt::Assign(n,e)=>{let v=self.eval(e)?;self.assign(n,v)?;}
             Stmt::IndexAssign(array,index,value)=>{
                 let target=self.eval(array)?;let idx=self.eval(index)?;
@@ -234,7 +237,7 @@ impl Vm {
             Stmt::Return(e)=>return Ok(Flow::Return(if let Some(x)=e {self.eval(x)?} else {Value::Unit})),
             Stmt::If(c,a,b)=>{let branch=if self.eval(c)?.truthy()? {a} else {b};self.push_scope();let f=self.exec(branch);self.pop_scope();match f? {Flow::Return(v)=>return Ok(Flow::Return(v)),Flow::Break=>return Ok(Flow::Break),Flow::Continue=>return Ok(Flow::Continue),Flow::Next=>{}}}
             Stmt::While(c,b)=>{let mut guard=0;while self.eval(c)?.truthy()? {guard+=1;if guard>100_000{return Err("loop iteration limit exceeded".into());}self.push_scope();let f=self.exec(b);self.pop_scope();match f? {Flow::Return(v)=>return Ok(Flow::Return(v)),Flow::Break=>break,Flow::Continue|Flow::Next=>{}}}}
-            Stmt::For(name,iter,body)=>{let value=self.eval(iter)?;let items=match value {Value::Array(a)=>a.borrow().clone(),_=>return Err("for loop requires an array; use range() for numeric iteration".into())};if items.len()>100_000{return Err("for loop exceeds 100000 iterations".into());}for item in items {self.push_scope();self.define(name.clone(),item,false);let f=self.exec(body);self.pop_scope();match f? {Flow::Return(v)=>return Ok(Flow::Return(v)),Flow::Break=>break,Flow::Continue|Flow::Next=>{}}}}
+            Stmt::For(name,iter,body)=>{let value=self.eval(iter)?;let items=match value {Value::Array(a)=>a.borrow().clone(),_=>return Err("for loop requires an array; use range() for numeric iteration".into())};if items.len()>100_000{return Err("for loop exceeds 100000 iterations".into());}for item in items {self.push_scope();self.define(name.clone(),item,false,None)?;let f=self.exec(body);self.pop_scope();match f? {Flow::Return(v)=>return Ok(Flow::Return(v)),Flow::Break=>break,Flow::Continue|Flow::Next=>{}}}}
             Stmt::Break=>return Ok(Flow::Break), Stmt::Continue=>return Ok(Flow::Continue),
         }}
         Ok(Flow::Next)
@@ -271,7 +274,7 @@ impl Vm {
                     "contains"=>{if vals.len()!=2{return Err("contains expects an array and a value".into());}
                         if let Value::Array(a)=&vals[0]{Ok(Value::Bool(a.borrow().contains(&vals[1])))}else{Err("contains expects an array as its first argument".into())}},
                     _=>{let f=self.functions.get(name).cloned().ok_or_else(||format!("unknown function '{name}'"))?;if vals.len()!=f.params.len(){return Err(format!("function '{name}' expects {} arguments",f.params.len()));}
-                        self.scopes.push(HashMap::new());for (p,v) in f.params.iter().zip(vals){self.define(p.clone(),v,false);}
+                        self.scopes.push(HashMap::new());for (p,v) in f.params.iter().zip(vals){self.define(p.clone(),v,false,None)?;}
                         let r=self.exec(&f.body);self.scopes.pop();match r?{Flow::Return(v)=>Ok(v),Flow::Next=>Ok(Value::Unit),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into())}
                     }
                 }
@@ -301,7 +304,7 @@ fn run_file(path:&str)->Result<(),String>{
     let src=fs::read_to_string(path).map_err(|e|format!("cannot read {path}: {e}"))?;
     for line in run_source(&src)? {println!("{line}");}Ok(())
 }
-fn usage(){println!("VYRON 0.5.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: let/mut bindings, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.6.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed let/mut bindings, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
     println!("VYRON 0.5.0 REPL — type :quit to exit");
@@ -340,4 +343,9 @@ mod tests{
     #[test] fn break_and_continue(){assert_eq!(run_source("for n in range(6) { if n == 2 { continue } if n == 4 { break } print(n) }").unwrap(),vec!["0","1","3"]);}
     #[test] fn loop_variable_is_immutable(){assert!(run_source("for n in range(2) { n = 9 }").is_err());}
     #[test] fn break_outside_loop(){assert!(run_source("break").is_err());}
+    #[test] fn explicit_type_annotation(){assert_eq!(run_source("let count: int = 8\nprint(count)").unwrap(),vec!["8"]);}
+    #[test] fn annotation_mismatch(){assert!(run_source("let count: string = 8").is_err());}
+    #[test] fn inferred_type_rejects_reassignment(){assert!(run_source("mut count = 8\ncount = \"eight\"").is_err());}
+    #[test] fn annotated_mutable_assignment(){assert_eq!(run_source("mut label: string = \"a\"\nlabel = \"b\"\nprint(label)").unwrap(),vec!["b"]);}
+    #[test] fn unknown_type_rejected(){assert!(run_source("let x: number = 1").is_err());}
 }
