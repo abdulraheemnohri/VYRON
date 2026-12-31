@@ -1,27 +1,27 @@
-// VYRON 0.2 — functions, variables, conditions and loops
+// VYRON 0.3 — functions, arrays, indexing and loops
 
-fn greet(name) {
-    print("Hello, " + name)
-}
-
-fn factorial(n) {
-    mut result = 1
-    mut i = 1
-    while i <= n {
-        result = result * i
+fn sum(values) {
+    mut total = 0
+    mut i = 0
+    while i < len(values) {
+        total = total + values[i]
         i = i + 1
     }
-    return result
+    return total
 }
 
 fn main() {
-    greet("VYRON")
-    let answer = factorial(5)
-    print("5! = " + answer)
+    mut numbers = [10, 20, 30]
+    push(numbers, 40)
 
-    if answer == 120 {
-        print("All systems operational")
+    print("Values: " + numbers)
+    print("Sum: " + sum(numbers))
+    print("Last: " + pop(numbers))
+    print("After pop: " + numbers)
+
+    if len(numbers) == 3 {
+        print("Array operations successful")
     } else {
-        print("Unexpected result")
+        print("Unexpected array length")
     }
 }
