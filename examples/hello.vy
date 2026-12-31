@@ -1,6 +1,6 @@
-// VYRON 0.9 — structs, enums, pattern matching and typed functions
+// VYRON 0.10 — structs, enums, pattern matching and typed functions
 
-struct Point { x: int, y: int }
+import "math.vy"\n\nstruct Point { x: int, y: int }
 enum State { Ready, Running, Stopped }
 
 fn sum(values: array) -> int {
@@ -33,7 +33,7 @@ fn main() {
     let language: string = "VYRON"
     let stable: bool = true
     print("Language: " + language)
-    print(describe(42))
+    print(describe(42))\n    print("Square 5: " + square(5))
     print("Typed bindings: " + stable)
     print("Values: " + numbers)
     print("Sum: " + sum(numbers))
