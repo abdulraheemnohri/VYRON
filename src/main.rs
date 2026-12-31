@@ -164,7 +164,8 @@ fn main() {
         [cmd, file] if cmd == "run" => execute(file),
         [cmd, file] if cmd == "check" => fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|s| lex(&s).map(|_| println!("Syntax check passed: {file}"))),
         [cmd] if cmd == "version" => { println!("VYRON 0.1.0"); Ok(()) },
-        [] | [cmd] if cmd == "help" => { usage(); Ok(()) },
+        [] => { usage(); Ok(()) },
+        [cmd] if cmd == "help" => { usage(); Ok(()) },
         _ => { usage(); Err("invalid command".into()) },
     };
     if let Err(e) = result { eprintln!("error: {e}"); process::exit(1); }
