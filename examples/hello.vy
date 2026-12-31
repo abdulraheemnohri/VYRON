@@ -1,7 +1,27 @@
-// VYRON starter program
-let language = "VYRON"
-let version = 1
+// VYRON 0.2 — functions, variables, conditions and loops
 
-print("Hello from " + language)
-print("Version: " + version)
-print(10 + 20 * 2)
+fn greet(name) {
+    print("Hello, " + name)
+}
+
+fn factorial(n) {
+    mut result = 1
+    mut i = 1
+    while i <= n {
+        result = result * i
+        i = i + 1
+    }
+    return result
+}
+
+fn main() {
+    greet("VYRON")
+    let answer = factorial(5)
+    print("5! = " + answer)
+
+    if answer == 120 {
+        print("All systems operational")
+    } else {
+        print("Unexpected result")
+    }
+}
