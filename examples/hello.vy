@@ -1,4 +1,4 @@
-// VYRON 0.11 — structs, enums, pattern matching and typed functions
+// VYRON 0.12 — structs, enums, pattern matching and typed functions
 
 import "math.vy"
 
@@ -24,6 +24,10 @@ fn main() {
     print("Absolute value: " + abs(-12))
     print("Minimum: " + min(8, 3))
     print("Maximum: " + max(8, 3))
+    print("Uppercase: " + upper("vyron"))
+    print("Trimmed: " + trim("  language  "))
+    print("Joined: " + join(split("one,two,three", ","), " | "))
+    print("Reversed: " + reverse("VYRON"))
 
     let state = State.Running
     match state {
