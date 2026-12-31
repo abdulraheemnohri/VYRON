@@ -1,6 +1,6 @@
-// VYRON 0.6 — typed bindings, arrays and control flow
+// VYRON 0.7 — typed bindings, arrays and control flow
 
-fn sum(values) {
+fn sum(values: array) -> int {
     mut total: int = 0
     mut i = 0
     while i < len(values) {
@@ -8,6 +8,10 @@ fn sum(values) {
         i = i + 1
     }
     return total
+}
+
+fn describe(value: int) -> string {
+    return "value = " + value
 }
 
 fn main() {
@@ -18,6 +22,7 @@ fn main() {
     let language: string = "VYRON"
     let stable: bool = true
     print("Language: " + language)
+    print(describe(42))
     print("Typed bindings: " + stable)
     print("Values: " + numbers)
     print("Sum: " + sum(numbers))
