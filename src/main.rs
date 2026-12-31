@@ -307,7 +307,7 @@ fn run_file(path:&str)->Result<(),String>{
 fn usage(){println!("VYRON 0.6.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed let/mut bindings, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.5.0 REPL — type :quit to exit");
+    println!("VYRON 0.6.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -316,7 +316,7 @@ fn main(){
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>fs::read_to_string(f).map_err(|e|e.to_string()).and_then(|s|{let t=lex(&s)?;let mut p=Parser{t,p:0};p.program().map(|_|println!("Syntax check passed: {f}"))}),
-        [c] if c=="version"=>{println!("VYRON 0.5.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.6.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
@@ -348,4 +348,6 @@ mod tests{
     #[test] fn inferred_type_rejects_reassignment(){assert!(run_source("mut count = 8\ncount = \"eight\"").is_err());}
     #[test] fn annotated_mutable_assignment(){assert_eq!(run_source("mut label: string = \"a\"\nlabel = \"b\"\nprint(label)").unwrap(),vec!["b"]);}
     #[test] fn unknown_type_rejected(){assert!(run_source("let x: number = 1").is_err());}
+    #[test] fn function_local_mutability_scope(){assert_eq!(run_source("fn work() { mut x: int = 1\nx = 3\nprint(x) }\nwork()").unwrap(),vec!["3"]);}
+    #[test] fn function_scopes_do_not_leak_types(){assert!(run_source("fn work() { mut x: int = 1 }\nwork()\nx = 2").is_err());}
 }
