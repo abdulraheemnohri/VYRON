@@ -2,7 +2,7 @@
 
 **VYRON** is a compact, dependency-free experimental programming language implemented in Rust. Lexer, parser, interpreter, CLI, REPL and tests remain in one Rust source file.
 
-## Current status — 0.11.0
+## Current status — 0.12.0
 
 Implemented:
 - Lexer and recursive-descent parser
@@ -20,11 +20,11 @@ Implemented:
 - Arithmetic, comparison and short-circuit logical operators
 - Functions, parameters and return values
 - `if / else`, `while`, array-based `for`, `break` and `continue`
-- Built-ins: `print`, `str`, `assert`, `abs`, `min`, `max`
+- Built-ins: `print`, `str`, `assert`, `abs`, `min`, `max`, `upper`, `lower`, `trim`, `reverse`, `is_empty`, `starts_with`, `ends_with`, `replace`, `split`, `join`
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior and error cases
 
-The 0.11 standard utility additions are `assert(condition, optional_message)`, `abs(integer)`, `min(integer, integer)` and `max(integer, integer)`. Assertion failures stop execution with a clear error; integer absolute-value overflow is rejected.
+The 0.11 utilities include `assert`, `abs`, `min` and `max`. Version 0.12 adds string and collection helpers: `upper`, `lower`, `trim`, `reverse`, `is_empty`, `starts_with`, `ends_with`, `replace`, `split` and `join`. `split` returns an array of strings; `join` accepts an array containing only strings. Empty split separators and invalid argument types return errors.
 
 Not implemented yet: module namespaces and visibility controls, compile-time static type checking, generic and collection-element types, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
 
