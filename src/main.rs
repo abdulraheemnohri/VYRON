@@ -274,6 +274,11 @@ impl Vm {
                 match name.as_str(){
                     "print"=>{if vals.len()!=1{return Err("print expects one argument".into());}self.output.push(vals[0].show());Ok(Value::Unit)}
                     "str"=>{if vals.len()!=1{return Err("str expects one argument".into());}Ok(Value::Str(vals[0].show()))},
+                    "upper"|"lower"|"trim"|"reverse"|"is_empty"=>{if vals.len()!=1{return Err(format!("{name} expects one argument"));}match &vals[0]{Value::Str(v)=>Ok(match name.as_str(){"upper"=>Value::Str(v.to_uppercase()),"lower"=>Value::Str(v.to_lowercase()),"trim"=>Value::Str(v.trim().to_string()),"reverse"=>Value::Str(v.chars().rev().collect()),"is_empty"=>Value::Bool(v.is_empty()),_=>Value::Unit}),Value::Array(v) if name=="is_empty"=>Ok(Value::Bool(v.borrow().is_empty())),_=>Err(format!("{name} expects a string{}",if name=="is_empty"{ " or array" }else{ "" }))}},
+                    "starts_with"|"ends_with"=>{if vals.len()!=2{return Err(format!("{name} expects two strings"));}if let (Value::Str(value),Value::Str(prefix))=(&vals[0],&vals[1]){Ok(Value::Bool(if name=="starts_with"{value.starts_with(prefix)}else{value.ends_with(prefix)}))}else{Err(format!("{name} expects two strings"))}},
+                    "replace"=>{if vals.len()!=3{return Err("replace expects a string, search text and replacement text".into());}if let (Value::Str(value),Value::Str(from),Value::Str(to))=(&vals[0],&vals[1],&vals[2]){Ok(Value::Str(value.replace(from,to)))}else{Err("replace expects three strings".into())}},
+                    "split"=>{if vals.len()!=2{return Err("split expects a string and separator".into());}if let (Value::Str(value),Value::Str(separator))=(&vals[0],&vals[1]){if separator.is_empty(){return Err("split separator cannot be empty".into());}Ok(Value::Array(Rc::new(RefCell::new(value.split(separator).map(|x|Value::Str(x.to_string())).collect()))))}else{Err("split expects two strings".into())}},
+                    "join"=>{if vals.len()!=2{return Err("join expects an array and separator string".into());}if let (Value::Array(items),Value::Str(separator))=(&vals[0],&vals[1]){let borrowed=items.borrow();let mut parts=Vec::new();for item in borrowed.iter(){if let Value::Str(value)=item{parts.push(value.clone());}else{return Err("join array must contain only strings".into());}}Ok(Value::Str(parts.join(separator)))}else{Err("join expects an array and separator string".into())}},
                     "assert"=>{if vals.len()!=1&&vals.len()!=2{return Err("assert expects a condition and optional message".into());}match &vals[0]{Value::Bool(true)=>Ok(Value::Unit),Value::Bool(false)=>Err(if vals.len()==2{vals[1].show()}else{"assertion failed".into()}),_=>Err("assert condition must be bool".into())}},
                     "abs"=>{if vals.len()!=1{return Err("abs expects one integer".into());}if let Value::Int(n)=&vals[0]{n.checked_abs().map(Value::Int).ok_or("integer overflow".into())}else{Err("abs expects an integer".into())}},
                     "min"|"max"=>{if vals.len()!=2{return Err(format!("{name} expects two integers"));}if let (Value::Int(a),Value::Int(b))=(&vals[0],&vals[1]){Ok(Value::Int(if name=="min"{(*a).min(*b)}else{(*a).max(*b)}))}else{Err(format!("{name} expects two integers"))}}
@@ -335,10 +340,10 @@ fn run_file(path:&str)->Result<(),String>{
     for line in vm.output{println!("{line}");}Ok(())
 }
 fn check_file(path:&str)->Result<(),String>{let _=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;println!("Syntax and local imports validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.11.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.12.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.11.0 REPL — type :quit to exit");
+    println!("VYRON 0.12.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -347,7 +352,7 @@ fn main(){
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>check_file(f),
-        [c] if c=="version"=>{println!("VYRON 0.11.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.12.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
@@ -363,6 +368,10 @@ mod tests{
     #[test] fn assert_builtin_failure(){assert!(run_source("assert(false, \\"bad condition\\")").unwrap_err().contains("bad condition"));}
     #[test] fn integer_math_builtins(){assert_eq!(run_source("print(abs(-8))\\nprint(min(4, 9))\\nprint(max(4, 9))").unwrap(),vec!["8","4","9"]);}
     #[test] fn abs_overflow_is_rejected(){assert!(run_source("print(abs(-9223372036854775808))").is_err());}
+    #[test] fn string_case_trim_and_reverse(){assert_eq!(run_source("print(upper(\\"vyron\\"))\\nprint(lower(\\"RUST\\"))\\nprint(trim(\\"  hi  \\"))\\nprint(reverse(\\"abc\\"))").unwrap(),vec!["VYRON","rust","hi","cba"]);}
+    #[test] fn string_search_replace_and_split_join(){assert_eq!(run_source("print(starts_with(\\"vyron language\\", \\"vy\\"))\\nprint(ends_with(\\"vyron language\\", \\"age\\"))\\nprint(replace(\\"a-b-c\\", \\"-\\", \\"+\\"))\\nlet parts = split(\\"a,b,c\\", \\",\\")\\nprint(join(parts, \\"|\\"))").unwrap(),vec!["true","true","a+b+c","a|b|c"]);}
+    #[test] fn is_empty_for_string_and_array(){assert_eq!(run_source("print(is_empty(\\"\\"))\\nprint(is_empty([]))").unwrap(),vec!["true","true"]);}
+    #[test] fn split_rejects_empty_separator(){assert!(run_source("split(\\"abc\\", \\"\\")").is_err());}
     #[test] fn variables_and_strings(){assert_eq!(run_source("let x = 5\nprint(\"n=\" + x)").unwrap(),vec!["n=5"]);}
     #[test] fn functions_and_return(){assert_eq!(run_source("fn add(a,b) { return a+b }\nprint(add(7,8))").unwrap(),vec!["15"]);}
     #[test] fn conditionals(){assert_eq!(run_source("if 3 > 2 { print(\"yes\") } else { print(\"no\") }").unwrap(),vec!["yes"]);}
