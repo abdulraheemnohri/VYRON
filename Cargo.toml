@@ -1,0 +1,10 @@
+[package]
+name = "vyron"
+version = "0.1.0"
+edition = "2021"
+description = "A compact, interpreted programming language and CLI."
+license = "MIT"
+
+[[bin]]
+name = "vyron"
+path = "src/main.rs"
