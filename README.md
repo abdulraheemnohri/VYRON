@@ -21,7 +21,7 @@ Implemented:
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior and error cases
 
-Not implemented yet: compile-time static type checking, structs/enums, modules, typed function signatures with generic/element types, structs/enums, modules, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
+Not implemented yet: compile-time static type checking, structs/enums, modules, generic and collection-element types, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
 
 ## Requirements
 
