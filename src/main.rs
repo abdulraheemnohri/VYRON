@@ -365,13 +365,13 @@ mod tests{
     use super::*;
     #[test] fn arithmetic_and_precedence(){assert_eq!(run_source("print(2 + 3 * 4)").unwrap(),vec!["14"]);}
     #[test] fn assert_builtin_success(){assert!(run_source("assert(2 < 3)").is_ok());}
-    #[test] fn assert_builtin_failure(){assert!(run_source("assert(false, \\"bad condition\\")").unwrap_err().contains("bad condition"));}
-    #[test] fn integer_math_builtins(){assert_eq!(run_source("print(abs(-8))\\nprint(min(4, 9))\\nprint(max(4, 9))").unwrap(),vec!["8","4","9"]);}
+    #[test] fn assert_builtin_failure(){assert!(run_source("assert(false, \"bad condition\")").unwrap_err().contains("bad condition"));}
+    #[test] fn integer_math_builtins(){assert_eq!(run_source("print(abs(-8))\nprint(min(4, 9))\nprint(max(4, 9))").unwrap(),vec!["8","4","9"]);}
     #[test] fn abs_overflow_is_rejected(){assert!(run_source("print(abs(-9223372036854775808))").is_err());}
-    #[test] fn string_case_trim_and_reverse(){assert_eq!(run_source("print(upper(\\"vyron\\"))\\nprint(lower(\\"RUST\\"))\\nprint(trim(\\"  hi  \\"))\\nprint(reverse(\\"abc\\"))").unwrap(),vec!["VYRON","rust","hi","cba"]);}
-    #[test] fn string_search_replace_and_split_join(){assert_eq!(run_source("print(starts_with(\\"vyron language\\", \\"vy\\"))\\nprint(ends_with(\\"vyron language\\", \\"age\\"))\\nprint(replace(\\"a-b-c\\", \\"-\\", \\"+\\"))\\nlet parts = split(\\"a,b,c\\", \\",\\")\\nprint(join(parts, \\"|\\"))").unwrap(),vec!["true","true","a+b+c","a|b|c"]);}
-    #[test] fn is_empty_for_string_and_array(){assert_eq!(run_source("print(is_empty(\\"\\"))\\nprint(is_empty([]))").unwrap(),vec!["true","true"]);}
-    #[test] fn split_rejects_empty_separator(){assert!(run_source("split(\\"abc\\", \\"\\")").is_err());}
+    #[test] fn string_case_trim_and_reverse(){assert_eq!(run_source("print(upper(\"vyron\"))\nprint(lower(\"RUST\"))\nprint(trim(\"  hi  \"))\nprint(reverse(\"abc\"))").unwrap(),vec!["VYRON","rust","hi","cba"]);}
+    #[test] fn string_search_replace_and_split_join(){assert_eq!(run_source("print(starts_with(\"vyron language\", \"vy\"))\nprint(ends_with(\"vyron language\", \"age\"))\nprint(replace(\"a-b-c\", \"-\", \"+\"))\nlet parts = split(\"a,b,c\", \",\")\nprint(join(parts, \"|\"))").unwrap(),vec!["true","true","a+b+c","a|b|c"]);}
+    #[test] fn is_empty_for_string_and_array(){assert_eq!(run_source("print(is_empty(\"\"))\nprint(is_empty([]))").unwrap(),vec!["true","true"]);}
+    #[test] fn split_rejects_empty_separator(){assert!(run_source("split(\"abc\", \"\")").is_err());}
     #[test] fn variables_and_strings(){assert_eq!(run_source("let x = 5\nprint(\"n=\" + x)").unwrap(),vec!["n=5"]);}
     #[test] fn functions_and_return(){assert_eq!(run_source("fn add(a,b) { return a+b }\nprint(add(7,8))").unwrap(),vec!["15"]);}
     #[test] fn conditionals(){assert_eq!(run_source("if 3 > 2 { print(\"yes\") } else { print(\"no\") }").unwrap(),vec!["yes"]);}
