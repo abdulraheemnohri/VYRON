@@ -273,7 +273,10 @@ impl Vm {
                 if let Some(def)=self.structs.get(name).cloned(){if vals.len()!=def.len(){return Err(format!("struct '{name}' expects {} fields",def.len()));}let mut fields=HashMap::new();for ((field,ty),value) in def.iter().zip(vals){if let Some(expected)=ty{if value.type_name()!=expected{return Err(format!("field '{field}' expects {expected}, found {}",value.type_name()));}}fields.insert(field.clone(),value);}return Ok(Value::Struct(name.clone(),Rc::new(RefCell::new(fields))));}
                 match name.as_str(){
                     "print"=>{if vals.len()!=1{return Err("print expects one argument".into());}self.output.push(vals[0].show());Ok(Value::Unit)}
-                    "str"=>{if vals.len()!=1{return Err("str expects one argument".into());}Ok(Value::Str(vals[0].show()))}
+                    "str"=>{if vals.len()!=1{return Err("str expects one argument".into());}Ok(Value::Str(vals[0].show()))},
+                    "assert"=>{if vals.len()!=1&&vals.len()!=2{return Err("assert expects a condition and optional message".into());}match &vals[0]{Value::Bool(true)=>Ok(Value::Unit),Value::Bool(false)=>Err(if vals.len()==2{vals[1].show()}else{"assertion failed".into()}),_=>Err("assert condition must be bool".into())}},
+                    "abs"=>{if vals.len()!=1{return Err("abs expects one integer".into());}if let Value::Int(n)=vals[0]{n.checked_abs().map(Value::Int).ok_or("integer overflow".into())}else{Err("abs expects an integer".into())}},
+                    "min"|"max"=>{if vals.len()!=2{return Err(format!("{name} expects two integers"));}if let (Value::Int(a),Value::Int(b))=(&vals[0],&vals[1]){Ok(Value::Int(if name=="min"{(*a).min(*b)}else{(*a).max(*b)}))}else{Err(format!("{name} expects two integers"))}}
                     "len"=>{if vals.len()!=1{return Err("len expects one argument".into());}match &vals[0]{Value::Str(s)=>Ok(Value::Int(s.chars().count() as i64)),Value::Array(a)=>Ok(Value::Int(a.borrow().len() as i64)),_=>Err("len expects a string or array".into())}},
                     "push"=>{if vals.len()!=2{return Err("push expects an array and a value".into());}if let Value::Array(a)=&vals[0]{a.borrow_mut().push(vals[1].clone());Ok(Value::Unit)}else{Err("push expects an array as its first argument".into())}},
                     "pop"=>{if vals.len()!=1{return Err("pop expects one array".into());}if let Value::Array(a)=&vals[0]{Ok(a.borrow_mut().pop().unwrap_or(Value::Unit))}else{Err("pop expects an array".into())}},
@@ -332,10 +335,10 @@ fn run_file(path:&str)->Result<(),String>{
     for line in vm.output{println!("{line}");}Ok(())
 }
 fn check_file(path:&str)->Result<(),String>{let _=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;println!("Syntax and local imports validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.10.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.11.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.10.0 REPL — type :quit to exit");
+    println!("VYRON 0.11.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -344,7 +347,7 @@ fn main(){
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>check_file(f),
-        [c] if c=="version"=>{println!("VYRON 0.10.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.11.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
@@ -356,6 +359,10 @@ fn main(){
 mod tests{
     use super::*;
     #[test] fn arithmetic_and_precedence(){assert_eq!(run_source("print(2 + 3 * 4)").unwrap(),vec!["14"]);}
+    #[test] fn assert_builtin_success(){assert!(run_source("assert(2 < 3)").is_ok());}
+    #[test] fn assert_builtin_failure(){assert!(run_source("assert(false, \\"bad condition\\")").unwrap_err().contains("bad condition"));}
+    #[test] fn integer_math_builtins(){assert_eq!(run_source("print(abs(-8))\\nprint(min(4, 9))\\nprint(max(4, 9))").unwrap(),vec!["8","4","9"]);}
+    #[test] fn abs_overflow_is_rejected(){assert!(run_source("print(abs(-9223372036854775808))").is_err());}
     #[test] fn variables_and_strings(){assert_eq!(run_source("let x = 5\nprint(\"n=\" + x)").unwrap(),vec!["n=5"]);}
     #[test] fn functions_and_return(){assert_eq!(run_source("fn add(a,b) { return a+b }\nprint(add(7,8))").unwrap(),vec!["15"]);}
     #[test] fn conditionals(){assert_eq!(run_source("if 3 > 2 { print(\"yes\") } else { print(\"no\") }").unwrap(),vec!["yes"]);}
