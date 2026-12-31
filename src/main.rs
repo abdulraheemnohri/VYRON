@@ -1,11 +1,11 @@
-use std::{collections::HashMap, env, fs, process};
+use std::{cell::RefCell, collections::HashMap, env, fs, process, rc::Rc};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
     Number(i64), String(String), Ident(String),
     Plus, Minus, Star, Slash, Percent,
     Equal, EqEq, Bang, BangEq, Less, LessEq, Greater, GreaterEq,
-    AndAnd, OrOr, LParen, RParen, LBrace, RBrace, Comma, Newline, Eof,
+    AndAnd, OrOr, LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Newline, Eof,
 }
 
 fn lex(src: &str) -> Result<Vec<Token>, String> {
@@ -25,6 +25,8 @@ fn lex(src: &str) -> Result<Vec<Token>, String> {
             '(' => { out.push(Token::LParen); i += 1; }
             ')' => { out.push(Token::RParen); i += 1; }
             '{' => { out.push(Token::LBrace); i += 1; }
+            '[' => { out.push(Token::LBracket); i += 1; }
+            ']' => { out.push(Token::RBracket); i += 1; }
             '}' => { out.push(Token::RBrace); i += 1; }
             ',' => { out.push(Token::Comma); i += 1; }
             '=' if c.get(i + 1) == Some(&'=') => { out.push(Token::EqEq); i += 2; }
@@ -68,7 +70,7 @@ fn lex(src: &str) -> Result<Vec<Token>, String> {
 enum Expr {
     Int(i64), Str(String), Bool(bool), Var(String),
     Unary(Token, Box<Expr>), Binary(Box<Expr>, Token, Box<Expr>),
-    Call(String, Vec<Expr>),
+    Call(String, Vec<Expr>), Array(Vec<Expr>), Index(Box<Expr>, Box<Expr>),
 }
 #[derive(Clone, Debug)]
 enum Stmt {
@@ -150,26 +152,37 @@ impl Parser {
         self.primary()
     }
     fn primary(&mut self) -> Result<Expr,String> {
-        match self.take() {
-            Token::Number(n) => Ok(Expr::Int(n)), Token::String(s) => Ok(Expr::Str(s)),
-            Token::Ident(s) if s == "true" => Ok(Expr::Bool(true)),
-            Token::Ident(s) if s == "false" => Ok(Expr::Bool(false)),
+        let mut e = match self.take() {
+            Token::Number(n) => Expr::Int(n), Token::String(s) => Expr::Str(s),
+            Token::Ident(s) if s == "true" => Expr::Bool(true),
+            Token::Ident(s) if s == "false" => Expr::Bool(false),
             Token::Ident(s) if self.eat(&Token::LParen) => {
                 let mut a = Vec::new();
                 if self.cur() != &Token::RParen { loop { a.push(self.expr()?); if !self.eat(&Token::Comma) { break; } } }
-                self.expect(Token::RParen)?; Ok(Expr::Call(s,a))
+                self.expect(Token::RParen)?; Expr::Call(s,a)
             }
-            Token::Ident(s) => Ok(Expr::Var(s)),
-            Token::LParen => { let e = self.expr()?; self.expect(Token::RParen)?; Ok(e) }
-            t => Err(format!("expected expression, found {t:?}")),
+            Token::Ident(s) => Expr::Var(s),
+            Token::LParen => { let x = self.expr()?; self.expect(Token::RParen)?; x }
+            Token::LBracket => {
+                let mut items = Vec::new();
+                if self.cur() != &Token::RBracket { loop { items.push(self.expr()?); if !self.eat(&Token::Comma) { break; } } }
+                self.expect(Token::RBracket)?; Expr::Array(items)
+            }
+            t => return Err(format!("expected expression, found {t:?}")),
+        };
+        while self.eat(&Token::LBracket) {
+            let index = self.expr()?;
+            self.expect(Token::RBracket)?;
+            e = Expr::Index(Box::new(e), Box::new(index));
         }
+        Ok(e)
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Value { Int(i64), Str(String), Bool(bool), Unit }
+enum Value { Int(i64), Str(String), Bool(bool), Array(Rc<RefCell<Vec<Value>>>), Unit }
 impl Value {
-    fn show(&self) -> String { match self { Self::Int(n)=>n.to_string(), Self::Str(s)=>s.clone(), Self::Bool(b)=>b.to_string(), Self::Unit=>"unit".into() } }
+    fn show(&self) -> String { match self { Self::Int(n)=>n.to_string(), Self::Str(s)=>s.clone(), Self::Bool(b)=>b.to_string(), Self::Array(a)=>format!("[{}]", a.borrow().iter().map(Value::show).collect::<Vec<_>>().join(", ")), Self::Unit=>"unit".into() } }
     fn truthy(&self) -> Result<bool,String> { if let Self::Bool(b)=self { Ok(*b) } else { Err("condition must be bool".into()) } }
 }
 #[derive(Clone)]
@@ -210,6 +223,12 @@ impl Vm {
         self.tick()?;
         match e {
             Expr::Int(n)=>Ok(Value::Int(*n)),Expr::Str(s)=>Ok(Value::Str(s.clone())),Expr::Bool(b)=>Ok(Value::Bool(*b)),Expr::Var(n)=>self.get(n),
+            Expr::Array(items)=>Ok(Value::Array(Rc::new(RefCell::new(items.iter().map(|x|self.eval(x)).collect::<Result<Vec<_>,_>>()?)))),
+            Expr::Index(target,index)=>{
+                let value=self.eval(target)?;let idx=self.eval(index)?;
+                let i=match idx{Value::Int(n) if n>=0=>n as usize,Value::Int(_)=>return Err("array index cannot be negative".into()),_=>return Err("array index must be an integer".into())};
+                if let Value::Array(a)=value{let len=a.borrow().len();a.borrow().get(i).cloned().ok_or_else(||format!("array index {i} out of bounds (length {len})"))}else{Err("indexing requires an array".into())}
+            },
             Expr::Unary(op,x)=>{let v=self.eval(x)?;match (op,v){(Token::Minus,Value::Int(n))=>n.checked_neg().map(Value::Int).ok_or("integer overflow".into()),(Token::Bang,Value::Bool(b))=>Ok(Value::Bool(!b)),_=>Err("invalid unary operation".into())}}
             Expr::Binary(a,Token::AndAnd,b)=>{let x=self.eval(a)?.truthy()?;if !x {Ok(Value::Bool(false))}else{Ok(Value::Bool(self.eval(b)?.truthy()?))}}
             Expr::Binary(a,Token::OrOr,b)=>{let x=self.eval(a)?.truthy()?;if x {Ok(Value::Bool(true))}else{Ok(Value::Bool(self.eval(b)?.truthy()?))}}
@@ -219,7 +238,9 @@ impl Vm {
                 match name.as_str(){
                     "print"=>{if vals.len()!=1{return Err("print expects one argument".into());}self.output.push(vals[0].show());Ok(Value::Unit)}
                     "str"=>{if vals.len()!=1{return Err("str expects one argument".into());}Ok(Value::Str(vals[0].show()))}
-                    "len"=>{if vals.len()!=1{return Err("len expects one argument".into());}if let Value::Str(s)=&vals[0]{Ok(Value::Int(s.chars().count() as i64))}else{Err("len expects a string".into())}}
+                    "len"=>{if vals.len()!=1{return Err("len expects one argument".into());}match &vals[0]{Value::Str(s)=>Ok(Value::Int(s.chars().count() as i64)),Value::Array(a)=>Ok(Value::Int(a.borrow().len() as i64)),_=>Err("len expects a string or array".into())}},
+                    "push"=>{if vals.len()!=2{return Err("push expects an array and a value".into());}if let Value::Array(a)=&vals[0]{a.borrow_mut().push(vals[1].clone());Ok(Value::Unit)}else{Err("push expects an array as its first argument".into())}},
+                    "pop"=>{if vals.len()!=1{return Err("pop expects one array".into());}if let Value::Array(a)=&vals[0]{Ok(a.borrow_mut().pop().unwrap_or(Value::Unit))}else{Err("pop expects an array".into())}}
                     _=>{let f=self.functions.get(name).cloned().ok_or_else(||format!("unknown function '{name}'"))?;if vals.len()!=f.params.len(){return Err(format!("function '{name}' expects {} arguments",f.params.len()));}
                         self.scopes.push(HashMap::new());for (p,v) in f.params.iter().zip(vals){self.define(p.clone(),v);}
                         let r=self.exec(&f.body);self.scopes.pop();match r?{Flow::Return(v)=>Ok(v),Flow::Continue=>Ok(Value::Unit)}
@@ -251,10 +272,10 @@ fn run_file(path:&str)->Result<(),String>{
     let src=fs::read_to_string(path).map_err(|e|format!("cannot read {path}: {e}"))?;
     for line in run_source(&src)? {println!("{line}");}Ok(())
 }
-fn usage(){println!("VYRON 0.2.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: variables, functions, if/else, while, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.3.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: variables, functions, arrays, indexing, if/else, while, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.2.0 REPL — type :quit to exit");
+    println!("VYRON 0.3.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;vm.exec(&a).map(|_|())}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -263,7 +284,7 @@ fn main(){
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>fs::read_to_string(f).map_err(|e|e.to_string()).and_then(|s|{let t=lex(&s)?;let mut p=Parser{t,p:0};p.program().map(|_|println!("Syntax check passed: {f}"))}),
-        [c] if c=="version"=>{println!("VYRON 0.2.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.3.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
@@ -280,5 +301,8 @@ mod tests{
     #[test] fn conditionals(){assert_eq!(run_source("if 3 > 2 { print(\"yes\") } else { print(\"no\") }").unwrap(),vec!["yes"]);}
     #[test] fn loops(){assert_eq!(run_source("mut i = 0\nwhile i < 3 { print(i)\ni = i + 1 }").unwrap(),vec!["0","1","2"]);}
     #[test] fn booleans(){assert_eq!(run_source("print(true && !false)").unwrap(),vec!["true"]);}
+    #[test] fn arrays_and_indexing(){assert_eq!(run_source("print([10, 20, 30][1])").unwrap(),vec!["20"]);}
+    #[test] fn array_builtins(){assert_eq!(run_source("mut a = [1, 2]\npush(a, 3)\nprint(len(a))\nprint(pop(a))\nprint(a)").unwrap(),vec!["3","3","[1, 2]"]);}
+    #[test] fn array_bounds(){assert!(run_source("let a = [1]\nprint(a[2])").is_err());}
     #[test] fn division_by_zero(){assert!(run_source("print(1 / 0)").is_err());}
 }
