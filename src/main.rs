@@ -240,7 +240,7 @@ impl Vm {
                     "str"=>{if vals.len()!=1{return Err("str expects one argument".into());}Ok(Value::Str(vals[0].show()))}
                     "len"=>{if vals.len()!=1{return Err("len expects one argument".into());}match &vals[0]{Value::Str(s)=>Ok(Value::Int(s.chars().count() as i64)),Value::Array(a)=>Ok(Value::Int(a.borrow().len() as i64)),_=>Err("len expects a string or array".into())}},
                     "push"=>{if vals.len()!=2{return Err("push expects an array and a value".into());}if let Value::Array(a)=&vals[0]{a.borrow_mut().push(vals[1].clone());Ok(Value::Unit)}else{Err("push expects an array as its first argument".into())}},
-                    "pop"=>{if vals.len()!=1{return Err("pop expects one array".into());}if let Value::Array(a)=&vals[0]{Ok(a.borrow_mut().pop().unwrap_or(Value::Unit))}else{Err("pop expects an array".into())}}
+                    "pop"=>{if vals.len()!=1{return Err("pop expects one array".into());}if let Value::Array(a)=&vals[0]{Ok(a.borrow_mut().pop().unwrap_or(Value::Unit))}else{Err("pop expects an array".into())}},
                     _=>{let f=self.functions.get(name).cloned().ok_or_else(||format!("unknown function '{name}'"))?;if vals.len()!=f.params.len(){return Err(format!("function '{name}' expects {} arguments",f.params.len()));}
                         self.scopes.push(HashMap::new());for (p,v) in f.params.iter().zip(vals){self.define(p.clone(),v);}
                         let r=self.exec(&f.body);self.scopes.pop();match r?{Flow::Return(v)=>Ok(v),Flow::Continue=>Ok(Value::Unit)}
