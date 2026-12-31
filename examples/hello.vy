@@ -1,4 +1,4 @@
-// VYRON 0.3 — functions, arrays, indexing and loops
+// VYRON 0.4 — arrays, indexed assignment and built-ins
 
 fn sum(values) {
     mut total = 0
@@ -12,16 +12,15 @@ fn sum(values) {
 
 fn main() {
     mut numbers = [10, 20, 30]
+    numbers[1] = 25
     push(numbers, 40)
 
     print("Values: " + numbers)
     print("Sum: " + sum(numbers))
-    print("Last: " + pop(numbers))
-    print("After pop: " + numbers)
+    print("Contains 25: " + contains(numbers, 25))
+    print("Type: " + type_of(numbers))
+    print("Range: " + range(3))
 
-    if len(numbers) == 3 {
-        print("Array operations successful")
-    } else {
-        print("Unexpected array length")
-    }
+    print("Removed: " + pop(numbers))
+    print("After pop: " + numbers)
 }
