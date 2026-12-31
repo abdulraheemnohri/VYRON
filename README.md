@@ -32,7 +32,7 @@ print(10 + 20 * 2)
 
 - `src/main.rs` — CLI, lexer, parser, values, evaluator, and runtime in one file.
 - `examples/hello.vy` — runnable example.
-- `blood.toml` — initial project manifest (legacy filename; the language identity is VYRON).
+- `vyron.toml` — project manifest.
 
 The implementation intentionally keeps the codebase small. Native compilation, static typing, functions, modules, async execution, and WebAssembly are planned, not currently implemented.
 
