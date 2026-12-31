@@ -2,12 +2,14 @@
 
 **VYRON** is a compact, dependency-free experimental programming language implemented in Rust. Lexer, parser, interpreter, CLI, REPL and tests remain in one Rust source file.
 
-## Current status — 0.5.0
+## Current status — 0.6.0
 
 Implemented:
 - Lexer and recursive-descent parser
 - Integer, string, boolean and dynamic array values
-- Immutable `let` bindings and mutable `mut` bindings with runtime enforcement
+- Immutable `let` and mutable `mut` bindings with runtime enforcement
+- Binding type annotations (`int`, `string`, `bool`, `array`, `unit`) and inferred binding types
+- Type-safe reassignment: a binding retains its declared or inferred type
 - Array literals, nested arrays, zero-based indexing and indexed mutation
 - Array utilities: `len`, `push`, `pop`, `range`, `contains`
 - Runtime inspection: `type_of`
@@ -18,7 +20,7 @@ Implemented:
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior and error cases
 
-Not implemented yet: static type checking/inference, structs/enums, modules, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
+Not implemented yet: compile-time static type checking, typed function signatures, generic/element types, structs/enums, modules, bytecode VM, optimizer, native machine-code or WebAssembly backend, async/concurrency, package manager, debugger, formatter and language server. These remain future milestones, not current features.
 
 ## Requirements
 
@@ -58,7 +60,7 @@ fn main() {
 }
 ```
 
-`for name in array { ... }` iterates over an array snapshot. Loop variables and function parameters are immutable. Use `mut` for reassignment; `let` cannot be reassigned. `break` and `continue` work inside `for` and `while` loops. Arrays are zero-indexed. Out-of-range, negative, non-integer and non-array indexing produce runtime errors. `range(end)` creates integers from zero up to (but excluding) `end`; `range(start, end)` uses the supplied start. Range creation is capped at 100,000 items. `pop` on an empty array returns `unit`.
+Use annotations such as `let age: int = 25` or `mut title: string = "VYRON"`. Without an annotation, the binding type is inferred from its initial value. Reassignment must preserve that type. Supported binding types are `int`, `string`, `bool`, `array` and `unit`; array element types remain dynamic. These checks currently happen during interpretation, not in a full compile-time type checker. `for name in array { ... }` iterates over an array snapshot. Loop variables and function parameters are immutable. Use `mut` for reassignment; `let` cannot be reassigned. `break` and `continue` work inside `for` and `while` loops. Arrays are zero-indexed. Out-of-range, negative, non-integer and non-array indexing produce runtime errors. `range(end)` creates integers from zero up to (but excluding) `end`; `range(start, end)` uses the supplied start. Range creation is capped at 100,000 items. `pop` on an empty array returns `unit`.
 
 ## CLI
 
