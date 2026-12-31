@@ -74,7 +74,7 @@ enum Expr {
 }
 #[derive(Clone, Debug)]
 enum Stmt {
-    Let(String, Expr), Assign(String, Expr), IndexAssign(Expr, Expr, Expr), Expr(Expr),
+    Let(String, Expr, bool), Assign(String, Expr), IndexAssign(Expr, Expr, Expr), Expr(Expr),
     Function(String, Vec<String>, Vec<Stmt>), Return(Option<Expr>),
     If(Expr, Vec<Stmt>, Vec<Stmt>), While(Expr, Vec<Stmt>), For(String, Expr, Vec<Stmt>), Break, Continue,
 }
