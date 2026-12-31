@@ -274,8 +274,8 @@ impl Vm {
                     "contains"=>{if vals.len()!=2{return Err("contains expects an array and a value".into());}
                         if let Value::Array(a)=&vals[0]{Ok(Value::Bool(a.borrow().contains(&vals[1])))}else{Err("contains expects an array as its first argument".into())}},
                     _=>{let f=self.functions.get(name).cloned().ok_or_else(||format!("unknown function '{name}'"))?;if vals.len()!=f.params.len(){return Err(format!("function '{name}' expects {} arguments",f.params.len()));}
-                        self.scopes.push(HashMap::new());for (p,v) in f.params.iter().zip(vals){self.define(p.clone(),v,false,None)?;}
-                        let r=self.exec(&f.body);self.scopes.pop();match r?{Flow::Return(v)=>Ok(v),Flow::Next=>Ok(Value::Unit),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into())}
+                        self.push_scope();for (p,v) in f.params.iter().zip(vals){self.define(p.clone(),v,false,None)?;}
+                        let r=self.exec(&f.body);self.pop_scope();match r?{Flow::Return(v)=>Ok(v),Flow::Next=>Ok(Value::Unit),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into())}
                     }
                 }
             }
