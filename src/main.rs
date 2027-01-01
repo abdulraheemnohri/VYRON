@@ -593,10 +593,10 @@ fn c_expr(e:&Expr)->Result<String,String>{
     Ok(match e{
         Expr::Int(n)=>n.to_string(),Expr::Bool(b)=>if *b{"1".into()}else{"0".into()},
         Expr::Var(n)=>format!("v_{n}"),
-        Expr::Unary(op,x)=>format!("({}{})",if op==&Token::Minus{"-"}else if op==&Token::Bang{"!"}else{return Err("native C backend: unsupported unary operator".into())},c_expr(x)?),
+        Expr::Unary(op,x)=>if op==&Token::Minus{format!("vyron_neg({})",c_expr(x)?)}else if op==&Token::Bang{format!("(!{})",c_expr(x)?)}else{return Err("native C backend: unsupported unary operator".into())},
         Expr::Binary(a,op,b)=>{
-            let symbol=match op{Token::Plus=>"+",Token::Minus=>"-",Token::Star=>"*",Token::Slash=>"/",Token::Percent=>"%",Token::EqEq=>"==",Token::BangEq=>"!=",Token::Less=>"<",Token::LessEq=>"<=",Token::Greater=>">",Token::GreaterEq=>">=",Token::AndAnd=>"&&",Token::OrOr=>"||",_=>return Err("native C backend: unsupported binary operator".into())};
-            format!("({} {symbol} {})",c_expr(a)?,c_expr(b)?)
+            let symbol=match op{Token::Plus=>"vyron_add",Token::Minus=>"vyron_sub",Token::Star=>"vyron_mul",Token::Slash=>"vyron_div",Token::Percent=>"vyron_mod",Token::EqEq=>"==",Token::BangEq=>"!=",Token::Less=>"<",Token::LessEq=>"<=",Token::Greater=>">",Token::GreaterEq=>">=",Token::AndAnd=>"&&",Token::OrOr=>"||",_=>return Err("native C backend: unsupported binary operator".into())};
+            if matches!(op,Token::Plus|Token::Minus|Token::Star|Token::Slash|Token::Percent){format!("{symbol}({}, {})",c_expr(a)?,c_expr(b)?)}else{format!("({} {symbol} {})",c_expr(a)?,c_expr(b)?)}
         }
         Expr::Call(name,_) if name=="print"=>return Err("native C backend: print is supported only as a statement".into()),
         Expr::Call(name,args)=>{
