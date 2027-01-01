@@ -379,6 +379,7 @@ fn load_project(path:&Path,visited:&mut HashSet<PathBuf>,stack:&mut Vec<PathBuf>
 }
 fn run_file(path:&str)->Result<(),String>{
     let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;
+    static_check(&ast)?;
     let mut vm=Vm::new();match vm.exec(&ast)?{Flow::Next|Flow::Return(_)=>{},Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into())}
     if vm.functions.contains_key("main"){vm.eval(&Expr::Call("main".into(),Vec::new()))?;}
     for line in vm.output{println!("{line}");}Ok(())
