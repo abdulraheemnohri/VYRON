@@ -25,13 +25,18 @@ Implemented:
 - Built-ins: `print`, `str`, `assert`, `abs`, `min`, `max`, `upper`, `lower`, `trim`, `reverse`, `is_empty`, `starts_with`, `ends_with`, `replace`, `split`, `join`
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior, formatter determinism and error cases
-- Typed IR lowering with validation and conservative constant-folding (`vyron ir --optimize`)\n- Control-flow graph construction and validation (`vyron cfg`) with explicit branch, loop, match and return terminators\n- Native/WASM code-generation backend interface (interface only; code emitters are not implemented)\n- Deterministic source formatter with write mode and check-only mode
+- Typed IR lowering with validation and conservative constant-folding (`vyron ir --optimize`)
+- Control-flow graph construction and validation (`vyron cfg`) with explicit branch, loop, match and return terminators
+- Native/WASM code-generation backend interface (interface only; code emitters are not implemented)
+- Deterministic source formatter with write mode and check-only mode
 - Static checks for primitive binding/assignment types, typed function argument and return expressions, function arity, known built-in argument types, unknown function/constructor and variable references, duplicate top-level declarations, boolean conditions and known operator combinations
 - Formatter refuses to rewrite files containing `//` comments until comment-preserving formatting is implemented
 
 Version 0.11 added `assert`, `abs`, `min` and `max`. Version 0.12 added string and collection helpers: `upper`, `lower`, `trim`, `reverse`, `is_empty`, `starts_with`, `ends_with`, `replace`, `split` and `join`. `split` returns an array of strings; `join` accepts an array containing only strings. Empty split separators and invalid argument types return errors.
 
-VYRON 0.16 adds a typed, deterministic intermediate representation (IR) with lowering for literals, variables, operators, calls, arrays, indexing, fields, functions, structs, enums, returns and structured control flow. Use `vyron ir <file.vy>` to inspect it and `vyron ir --check <file.vy>` to validate lowering. The IR is a compiler foundation only: there is no native or source-to-WASM code generator yet.\n\nNot implemented yet: complete flow-sensitive type checking, generic and collection-element types, enum/struct type inference in the checker, full control-flow return analysis, module namespaces and visibility controls, bytecode VM, optimizer, native machine-code or source-to-WebAssembly backend, async/concurrency, package manager, debugger and language server. The 0.15 checker is deliberately conservative: expressions it cannot determine statically are left to existing runtime checks. These remain future milestones, not current features.
+VYRON 0.16 adds a typed, deterministic intermediate representation (IR) with lowering for literals, variables, operators, calls, arrays, indexing, fields, functions, structs, enums, returns and structured control flow. Use `vyron ir <file.vy>` to inspect it and `vyron ir --check <file.vy>` to validate lowering. The IR is a compiler foundation only: there is no native or source-to-WASM code generator yet.
+
+Not implemented yet: complete flow-sensitive type checking, generic and collection-element types, enum/struct type inference in the checker, full control-flow return analysis, module namespaces and visibility controls, bytecode VM, optimizer, native machine-code or source-to-WebAssembly backend, async/concurrency, package manager, debugger and language server. The 0.15 checker is deliberately conservative: expressions it cannot determine statically are left to existing runtime checks. These remain future milestones, not current features.
 
 ## Project documentation
 
@@ -83,7 +88,11 @@ Struct fields are declared with primitive type annotations and initialized posit
 |---|---|
 | `vyron run <file.vy>` | Execute a source file |
 | `vyron check <file.vy>` | Validate syntax/imports and statically decidable types |
-| `vyron ir <file.vy>` | Print typed intermediate representation |\n| `vyron ir --check <file.vy>` | Validate IR lowering |\n| `vyron ir --optimize <file.vy>` | Print constant-folded IR |\n| `vyron cfg <file.vy>` | Print validated control-flow graph |\n| `vyron fmt <file.vy>` | Format a source file in place |
+| `vyron ir <file.vy>` | Print typed intermediate representation |
+| `vyron ir --check <file.vy>` | Validate IR lowering |
+| `vyron ir --optimize <file.vy>` | Print constant-folded IR |
+| `vyron cfg <file.vy>` | Print validated control-flow graph |
+| `vyron fmt <file.vy>` | Format a source file in place |
 | `vyron fmt --check <file.vy>` | Check formatting without writing |
 | `vyron repl` | Start interactive mode |
 | `vyron version` | Print version |
