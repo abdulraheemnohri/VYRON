@@ -9,6 +9,8 @@ All notable changes to VYRON are documented here.
 - Infer known built-in return types for statically decidable expressions.
 - Fix zero-argument validation for `range` and `assert`.
 - Detect incompatible statically known boolean, arithmetic and comparison operands.
+- Reject unknown function and constructor calls and validate known struct constructor signatures.
+- Reject statically known indexing of non-array values.
 - Detect duplicate top-level declarations and duplicate function parameter names.
 - Validate array index expression types and recursively inspect nested expressions.
 - Add regression tests for the new diagnostics.
