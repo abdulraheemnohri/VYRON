@@ -1,4 +1,4 @@
-# VYRON language guide (0.14.x)
+# VYRON language guide (0.15.x)
 
 This guide documents the currently implemented language surface. It is not a stable 1.0 specification.
 
@@ -93,4 +93,4 @@ Imported declarations are merged into the current program. Namespace aliases and
 - `vyron fmt --check file.vy` — check formatting without writing.
 - `vyron repl` — start the interactive interpreter.
 
-The static checker is conservative and incomplete. Runtime checks remain authoritative for expressions it cannot resolve statically.
+The static checker also checks known function call arity, annotated argument types, duplicate top-level declarations, and statically known invalid operator operands. It is conservative and incomplete. Runtime checks remain authoritative for expressions it cannot resolve statically.
