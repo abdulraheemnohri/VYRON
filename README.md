@@ -26,7 +26,7 @@ Implemented:
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior, formatter determinism and error cases
 - Deterministic source formatter with write mode and check-only mode
-- Static checks for primitive binding/assignment types, typed function argument and return expressions, function arity, duplicate top-level declarations, boolean conditions and known operator combinations
+- Static checks for primitive binding/assignment types, typed function argument and return expressions, function arity, known built-in argument types, duplicate top-level declarations, boolean conditions and known operator combinations
 - Formatter refuses to rewrite files containing `//` comments until comment-preserving formatting is implemented
 
 Version 0.11 added `assert`, `abs`, `min` and `max`. Version 0.12 added string and collection helpers: `upper`, `lower`, `trim`, `reverse`, `is_empty`, `starts_with`, `ends_with`, `replace`, `split` and `join`. `split` returns an array of strings; `join` accepts an array containing only strings. Empty split separators and invalid argument types return errors.
