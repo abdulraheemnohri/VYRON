@@ -703,7 +703,7 @@ fn build_native(source:&str,output:Option<&str>)->Result<(),String>{
         process::Command::new(name).arg("--version").output().map(|x|x.status.success()).unwrap_or(false)
     }).ok_or("no supported C compiler found (install MSVC cl, clang, gcc or cc)")?;
     let status=if cfg!(windows)&&compiler=="cl"{
-        process::Command::new(compiler).arg("/nologo").arg("/O2").arg(format!("/Fe:{}",out.display())).arg(&c_path).status()
+        process::Command::new(compiler).arg("/nologo").arg("/O2").arg(format!("/Fe{}",out.display())).arg(&c_path).status()
     }else{
         process::Command::new(compiler).arg("-std=c11").arg("-O2").arg(&c_path).arg("-o").arg(&out).status()
     }.map_err(|e|format!("cannot start C compiler '{compiler}': {e}"))?;
