@@ -18,7 +18,7 @@ This is not yet a compiler backend that translates VYRON source programs into po
 
 ## Current checker scope (0.15.0)
 
-`vyron check` now performs an initial static pass after parsing and resolving local imports. It detects certain primitive binding/assignment mismatches, typed function argument and return mismatches where expression types are statically available, function arity errors, selected built-in argument type mismatches, duplicate top-level declarations, boolean-condition mismatches, and incompatible known operator operands. Unknown expression types are not rejected by this pass; runtime checks remain authoritative. It is not yet flow-sensitive, exhaustive, or a complete language type system.
+`vyron check` now performs an initial static pass after parsing and resolving local imports. It detects certain primitive binding/assignment mismatches, typed function argument and return mismatches where expression types are statically available, function arity errors, selected built-in argument type mismatches, unknown function/constructor calls, duplicate top-level declarations, boolean-condition mismatches, and incompatible known operator operands. Unknown expression types are not rejected by this pass; runtime checks remain authoritative. It is not yet flow-sensitive, exhaustive, or a complete language type system.
 
 ## Required compiler architecture
 
