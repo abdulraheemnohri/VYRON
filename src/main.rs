@@ -717,7 +717,7 @@ fn lower_ir_block(body:&[Stmt], env:&mut HashMap<String,IrType>, returns:&HashMa
             }
             Stmt::Break=>out.push(IrStmt::Break),Stmt::Continue=>out.push(IrStmt::Continue),
             Stmt::Function(name,params,ret,body)=>{
-                let mut nested=HashMap::new();
+                let mut nested=env.clone();
                 let lowered_params=params.iter().map(|(n,t)|{let ty=IrType::from_name(t.as_deref());nested.insert(n.clone(),ty.clone());(n.clone(),ty)}).collect();
                 let return_type=IrType::from_name(ret.as_deref());
                 out.push(IrStmt::Function{name:name.clone(),params:lowered_params,return_type,body:lower_ir_block(body,&mut nested,returns,structs,enums)?});
