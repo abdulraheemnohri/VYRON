@@ -587,10 +587,134 @@ fn static_check(program:&[Stmt])->Result<(),String>{
 }
 
 fn check_file(path:&str)->Result<(),String>{let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;static_check(&ast)?;println!("Syntax, imports and statically decidable types validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.17.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron ir <file.vy>\n  vyron ir --check <file.vy>\n  vyron ir --optimize <file.vy>\n  vyron cfg <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+
+fn c_ident(name:&str)->String{format!("vyron_fn_{}",name)}
+fn c_expr(e:&Expr)->Result<String,String>{
+    Ok(match e{
+        Expr::Int(n)=>n.to_string(),Expr::Bool(b)=>if *b{"1".into()}else{"0".into()},
+        Expr::Var(n)=>format!("v_{n}"),
+        Expr::Unary(op,x)=>format!("({}{})",if op==&Token::Minus{"-"}else if op==&Token::Bang{"!"}else{return Err("native C backend: unsupported unary operator".into())},c_expr(x)?),
+        Expr::Binary(a,op,b)=>{
+            let symbol=match op{Token::Plus=>"+",Token::Minus=>"-",Token::Star=>"*",Token::Slash=>"/",Token::Percent=>"%",Token::EqEq=>"==",Token::BangEq=>"!=",Token::Less=>"<",Token::LessEq=>"<=",Token::Greater=>">",Token::GreaterEq=>">=",Token::AndAnd=>"&&",Token::OrOr=>"||",_=>return Err("native C backend: unsupported binary operator".into())};
+            format!("({} {symbol} {})",c_expr(a)?,c_expr(b)?)
+        }
+        Expr::Call(name,args) if name=="print"=>return Err("native C backend: print is supported only as a statement".into()),
+        Expr::Call(name,args)=>{
+            let args=args.iter().map(c_expr).collect::<Result<Vec<_>,_>>()?;
+            format!("{}({})",c_ident(name),args.join(", "))
+        }
+        _=>return Err("native C backend supports only integer/boolean expressions, variables, operators and function calls".into())
+    })
+}
+fn c_stmt(stmt:&Stmt,out:&mut String,indent:usize,env:&mut HashMap<String,String>,returns:&HashMap<String,String>)->Result<(),String>{
+    let pad="    ".repeat(indent);
+    match stmt{
+        Stmt::Let(name,value,_,annotation)=>{
+            let ty=annotation.clone().or_else(||static_expr_type(value,env,returns)).unwrap_or_else(||"unknown".into());
+            if ty!="int"&&ty!="bool"{return Err(format!("native C backend: binding '{name}' has unsupported or unknown type '{ty}' (only int and bool are supported)"));}
+            let expr=c_expr(value)?;
+            out.push_str(&format!("{pad}int64_t v_{name} = {expr};\n"));env.insert(name.clone(),ty);
+        }
+        Stmt::Assign(name,value)=>{
+            if !env.contains_key(name){return Err(format!("native C backend: unknown local '{name}'"));}
+            out.push_str(&format!("{pad}v_{name} = {};\n",c_expr(value)?));
+        }
+        Stmt::Expr(Expr::Call(name,args)) if name=="print"=>{
+            if args.len()!=1{return Err("native C backend: print expects one argument".into());}
+            out.push_str(&format!("{pad}printf(\"%lld\\n\", (long long)({}));\n",c_expr(&args[0])?));
+        }
+        Stmt::Expr(expr)=>{out.push_str(&format!("{pad}(void)({});\n",c_expr(expr)?));}
+        Stmt::Return(value)=>{
+            if let Some(value)=value{out.push_str(&format!("{pad}return {};\n",c_expr(value)?));}else{out.push_str(&format!("{pad}return 0;\n"));}
+        }
+        Stmt::If(cond,yes,no)=>{
+            out.push_str(&format!("{pad}if ({}) {{\n",c_expr(cond)?));
+            let mut yes_env=env.clone();for s in yes{c_stmt(s,out,indent+1,&mut yes_env,returns)?;}
+            out.push_str(&format!("{pad}}}"));
+            if !no.is_empty(){out.push_str(" else {\n");let mut no_env=env.clone();for s in no{c_stmt(s,out,indent+1,&mut no_env,returns)?;}out.push_str(&format!("{pad}}}"));}
+            out.push('\n');
+        }
+        Stmt::While(cond,body)=>{
+            out.push_str(&format!("{pad}while ({}) {{\n",c_expr(cond)?));
+            let mut nested=env.clone();for s in body{c_stmt(s,out,indent+1,&mut nested,returns)?;}
+            out.push_str(&format!("{pad}}}\n"));
+        }
+        Stmt::Break=>out.push_str(&format!("{pad}break;\n")),
+        Stmt::Continue=>out.push_str(&format!("{pad}continue;\n")),
+        _=>return Err("native C backend supports functions, int/bool locals, assignments, calls, print, if/else, while, break, continue and return; arrays, strings, structs, enums, imports and for-in are not supported".into())
+    }
+    Ok(())
+}
+fn generate_c(ast:&[Stmt])->Result<String,String>{
+    let mut functions=Vec::new();let mut returns=HashMap::new();
+    for stmt in ast{match stmt{
+        Stmt::Function(name,params,ret,body)=>{
+            if functions.iter().any(|(n,_,_,_) : &(String,Vec<(String,Option<String>)>,Option<String>,Vec<Stmt>)|n==name){return Err(format!("native C backend: duplicate function '{name}'"));}
+            let ret=ret.clone().unwrap_or_else(||"unit".into());
+            if ret!="unit"&&ret!="int"&&ret!="bool"{return Err(format!("native C backend: function '{name}' return type '{ret}' is unsupported"));}
+            for (p,t) in params{if !matches!(t.as_deref(),Some("int")|Some("bool")){return Err(format!("native C backend: parameter '{p}' in '{name}' must have an explicit int or bool type"));}}
+            returns.insert(name.clone(),ret.clone());functions.push((name.clone(),params.clone(),Some(ret),body.clone()));
+        }
+        Stmt::Import(_)=>return Err("native C backend: imports must be resolved before compilation".into()),
+        _=>return Err("native C backend: top-level statements must be function declarations".into())
+    }}
+    if !functions.iter().any(|(n,_,_,_)|n=="main"){return Err("native C backend: source must define fn main()".into());}
+    let mut c=String::from("#include <stdint.h>\n#include <stdio.h>\n\n");
+    for (name,params,ret,_) in &functions{
+        let cparams=if params.is_empty(){"void".into()}else{params.iter().map(|(n,_)|format!("int64_t v_{n}")).collect::<Vec<_>>().join(", ")};
+        let r=if ret.as_deref()==Some("unit"){"void"}else{"int64_t"};
+        c.push_str(&format!("static {r} {}({cparams});\n",c_ident(name)));
+    }
+    c.push('\n');
+    for (name,params,ret,body) in &functions{
+        let cparams=if params.is_empty(){"void".into()}else{params.iter().map(|(n,_)|format!("int64_t v_{n}")).collect::<Vec<_>>().join(", ")};
+        let is_unit=ret.as_deref()==Some("unit");
+        c.push_str(&format!("static {} {}({cparams}) {{\n",if is_unit{"void"}else{"int64_t"},c_ident(name)));
+        let mut env=HashMap::new();for (n,t) in params{env.insert(n.clone(),t.clone().unwrap_or_default());}
+        for stmt in body{c_stmt(stmt,&mut c,1,&mut env,&returns)?;}
+        if is_unit{c.push_str("    return;\n");}else{c.push_str("    return 0;\n");}
+        c.push_str("}\n\n");
+    }
+    c.push_str("int main(void) { ");
+    let main=functions.iter().find(|(n,_,_,_)|n=="main").unwrap();
+    if !main.1.is_empty(){return Err("native C backend: fn main must not accept parameters".into());}
+    if main.2.as_deref()==Some("unit"){c.push_str(&format!("{}(); ",c_ident("main")));}else{c.push_str(&format!("(void){}(); ",c_ident("main")));}
+    c.push_str("return 0; }\n");
+    Ok(c)
+}
+fn load_ast(path:&str)->Result<Vec<Stmt>,String>{
+    let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;
+    static_check(&ast)?;Ok(ast)
+}
+fn emit_c_file(source:&str,output:&str)->Result<(),String>{
+    let ast=load_ast(source)?;let c=generate_c(&ast)?;
+    fs::write(output,c).map_err(|e|format!("cannot write C output {output}: {e}"))?;
+    println!("Generated C source: {output}");Ok(())
+}
+fn build_native(source:&str,output:Option<&str>)->Result<(),String>{
+    let ast=load_ast(source)?;let c=generate_c(&ast)?;
+    let out=PathBuf::from(output.unwrap_or(if cfg!(windows){"a.exe"}else{"a.out"}));
+    let c_path=out.with_extension("vyron.c");
+    fs::write(&c_path,&c).map_err(|e|format!("cannot write generated C source {}: {e}",c_path.display()))?;
+    let mut candidates=if cfg!(windows){vec!["cl","clang","gcc"]}else{vec!["cc","clang","gcc"]};
+    let compiler=candidates.drain(..).find(|name|{
+        if cfg!(windows)&&*name=="cl"{return Command::new("where").arg(name).output().map(|x|x.status.success()).unwrap_or(false);}
+        Command::new(name).arg("--version").output().map(|x|x.status.success()).unwrap_or(false)
+    }).ok_or("no supported C compiler found (install MSVC cl, clang, gcc or cc)")?;
+    let status=if cfg!(windows)&&compiler=="cl"{
+        Command::new(compiler).arg("/nologo").arg("/O2").arg(format!("/Fe:{}",out.display())).arg(&c_path).status()
+    }else{
+        Command::new(compiler).arg("-std=c11").arg("-O2").arg(&c_path).arg("-o").arg(&out).status()
+    }.map_err(|e|format!("cannot start C compiler '{compiler}': {e}"))?;
+    if !status.success(){return Err(format!("C compiler '{compiler}' failed; generated source retained at {}",c_path.display()));}
+    println!("Built native executable: {}",out.display());
+    println!("Generated C source: {}",c_path.display());Ok(())
+}
+
+fn usage(){println!("VYRON 0.18.0 — native compiler foundation\n\nUSAGE:\n  vyron run <file.vy>\n  vyron build <file.vy> [-o output]\n  vyron emit-c <file.vy> [-o output.c]\n  vyron check <file.vy>\n  vyron ir <file.vy>\n  vyron ir --check <file.vy>\n  vyron ir --optimize <file.vy>\n  vyron cfg <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.17.0 REPL — type :quit to exit");
+    println!("VYRON 0.18.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -925,7 +1049,7 @@ fn cfg_file(path:&str)->Result<(),String>{
 fn main(){
     let a:Vec<String>=env::args().skip(1).collect();
     let r=match a.as_slice(){
-        [c,f] if c=="run"=>run_file(f),
+        [c,f] if c=="run"=>run_file(f),\n        [c,f] if c=="build"=>build_native(f,None),\n        [c,f,o,out] if c=="build"&&o=="-o"=>build_native(f,Some(out)),\n        [c,f] if c=="emit-c"=>emit_c_file(f,&format!("{}.c",Path::new(f).file_stem().and_then(|x|x.to_str()).unwrap_or("out"))),\n        [c,f,o,out] if c=="emit-c"&&o=="-o"=>emit_c_file(f,out),
         [c,f] if c=="check"=>check_file(f),
         [c,f] if c=="ir"=>ir_file(f,false,false),
         [c,f] if c=="cfg"=>cfg_file(f),
@@ -933,7 +1057,7 @@ fn main(){
         [c,flag,f] if c=="ir"&&flag=="--optimize"=>ir_file(f,false,true),
         [c,f] if c=="fmt"=>format_file(f,false),
         [c,flag,f] if c=="fmt"&&flag=="--check"=>format_file(f,true),
-        [c] if c=="version"=>{println!("VYRON 0.17.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.18.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
