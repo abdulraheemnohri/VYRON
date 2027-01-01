@@ -295,8 +295,13 @@ impl Vm {
                     "contains"=>{if vals.len()!=2{return Err("contains expects an array and a value".into());}
                         if let Value::Array(a)=&vals[0]{Ok(Value::Bool(a.borrow().contains(&vals[1])))}else{Err("contains expects an array as its first argument".into())}},
                     _=>{let f=self.functions.get(name).cloned().ok_or_else(||format!("unknown function '{name}'"))?;if vals.len()!=f.params.len(){return Err(format!("function '{name}' expects {} arguments",f.params.len()));}
-                        self.push_scope();for ((p,ty),v) in f.params.iter().zip(vals){self.define(p.clone(),v,false,ty.clone())?;}
-                        let r=self.exec(&f.body);self.pop_scope();let result=match r?{Flow::Return(v)=>v,Flow::Next=>Value::Unit,Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into())};if let Some(expected)=&f.return_type {if result.type_name()!=expected{return Err(format!("return type mismatch in '{name}': expected {expected}, found {}",result.type_name()));}}Ok(result)
+                        self.push_scope();
+                        for ((p,ty),v) in f.params.iter().zip(vals){
+                            if let Err(error)=self.define(p.clone(),v,false,ty.clone()){self.pop_scope();return Err(error);}
+                        }
+                        let r=self.exec(&f.body);self.pop_scope();
+                        let result=match r?{Flow::Return(v)=>v,Flow::Next=>Value::Unit,Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into())};
+                        if let Some(expected)=&f.return_type {if result.type_name()!=expected{return Err(format!("return type mismatch in '{name}': expected {expected}, found {}",result.type_name()));}}Ok(result)
                     }
                 }
             }
@@ -607,6 +612,7 @@ fn main(){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn failed_function_parameter_binding_restores_scope(){let t=lex("fn typed(value: int) -> int { return value }\nfn good() -> int { return 9 }").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let mut vm=Vm::new();vm.exec(&ast).unwrap();assert!(vm.eval(&Expr::Call("typed".into(),vec![Expr::Str("bad".into())])).is_err());assert_eq!(vm.scopes.len(),1);assert_eq!(vm.eval(&Expr::Call("good".into(),Vec::new())).unwrap(),Value::Int(9));}
     #[test] fn static_checker_rejects_unknown_variable(){let ast={let t=lex("print(missing_value)").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("unknown variable 'missing_value'"));}
     #[test] fn static_checker_allows_untyped_function_parameters(){let ast={let t=lex("fn identity(value) { return value }\nprint(identity(3))").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
     #[test] fn static_checker_tracks_unknown_expression_bindings(){let ast={let t=lex("let values = [1]\nlet first = values[0]\nprint(first)").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
