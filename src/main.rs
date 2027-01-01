@@ -453,8 +453,8 @@ fn static_check_stmts(stmts:&[Stmt], env:&mut HashMap<String,String>, returns:&H
                 let mut nested=env.clone(); static_check_stmts(body,&mut nested,returns,expected_return)?;
             }
             Stmt::Return(value)=>{
-                let actual=value.as_ref().and_then(|e|static_expr_type(e,env,returns)).unwrap_or_else(||"unit".into());
-                if let Some(want)=expected_return{if want!=actual{return Err(format!("static type error: function returns {actual}, declared {want}"));}}
+                let actual=match value{Some(expr)=>static_expr_type(expr,env,returns),None=>Some("unit".into())};
+                if let (Some(want),Some(actual))=(expected_return,actual){if want!=actual{return Err(format!("static type error: function returns {actual}, declared {want}"));}}
             }
             Stmt::Function(_,_,_,_)|Stmt::Struct(_,_)|Stmt::Enum(_,_)|Stmt::Import(_)=>{},
             Stmt::Match(value,arms)=>{
@@ -510,6 +510,7 @@ mod tests{
     use super::*;
     #[test] fn static_checker_rejects_obvious_binding_mismatch(){let ast={let t=lex("let x: int = \"bad\"").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("static type error"));}
     #[test] fn static_checker_rejects_non_boolean_condition(){let ast={let t=lex("if 7 { print(1) }").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("condition must be bool"));}
+    #[test] fn static_checker_does_not_guess_unknown_return_expression_type(){let ast={let t=lex("fn value() -> int { return external() }").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
     #[test] fn formatter_refuses_to_discard_comments(){assert!(format_source("let x = 1 // keep this comment").unwrap_err().contains("source was not changed"));assert!(format_source("let url = \"https://example.com\"").is_ok());}
     #[test] fn formatter_is_deterministic_and_parseable(){let source="fn main(){\nlet x=1+2\nprint(x)\n}";let formatted=format_source(source).unwrap();assert_eq!(format_source(&formatted).unwrap(),formatted);let tokens=lex(&formatted).unwrap();let mut parser=Parser{t:tokens,p:0};assert!(parser.program().is_ok());}
     #[test] fn arithmetic_and_precedence(){assert_eq!(run_source("print(2 + 3 * 4)").unwrap(),vec!["14"]);}
