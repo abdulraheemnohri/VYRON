@@ -41,14 +41,15 @@ jobs:
         if: runner.os != 'Windows'
         run: |
           cargo run --locked -- build examples/native_hello.vy -o target/native-hello
-          test "$(./target/native-hello)" = "42"
+          ./target/native-hello | grep -Fxq "42"
+          ./target/native-hello | grep -Fxq "true"
       - name: Compile and execute native VYRON program (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           cargo run --locked -- build examples/native_hello.vy -o target/native-hello.exe
           $result = & .\target\native-hello.exe
-          if ($result -ne "42") { throw "Expected 42, got $result" }
+          if ($result -notcontains "42" -or $result -notcontains "true") { throw "Expected 42 and true, got $result" }
       - name: Check example project
         run: cargo run --locked -- check examples/hello.vy
       - name: Run example project
