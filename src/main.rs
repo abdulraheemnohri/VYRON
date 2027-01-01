@@ -400,6 +400,7 @@ fn run_file(path:&str)->Result<(),String>{
     for line in vm.output{println!("{line}");}Ok(())
 }
 
+type StaticFunction = (Vec<Option<String>>, Option<String>);
 fn static_expr_type(e:&Expr, env:&HashMap<String,String>, returns:&HashMap<String,String>)->Option<String>{
     match e {
         Expr::Int(_)=>Some("int".into()), Expr::Str(_)=>Some("string".into()), Expr::Bool(_)=>Some("bool".into()),
@@ -414,76 +415,149 @@ fn static_expr_type(e:&Expr, env:&HashMap<String,String>, returns:&HashMap<Strin
                 Token::Plus if x=="int"&&y=="int"=>Some("int".into()),
                 Token::Plus=>Some("string".into()),
                 Token::Minus|Token::Star|Token::Slash|Token::Percent if x=="int"&&y=="int"=>Some("int".into()),
-                Token::EqEq|Token::BangEq if x==y=>Some("bool".into()),
+                Token::EqEq|Token::BangEq=>Some("bool".into()),
                 Token::Less|Token::LessEq|Token::Greater|Token::GreaterEq if x==y&&(x=="int"||x=="string")=>Some("bool".into()),
                 _=>None
             }
         },
         Expr::Call(n,_)=>returns.get(n).cloned(),
-        Expr::Index(a,_)=>if static_expr_type(a,env,returns).as_deref()==Some("array"){None}else{None},
+        Expr::Index(_,_)=>None,
         Expr::Field(_,_)=>None,
     }
 }
-fn static_check_stmts(stmts:&[Stmt], env:&mut HashMap<String,String>, returns:&HashMap<String,String>, expected_return:Option<&str>)->Result<(),String>{
-    for stmt in stmts {
-        match stmt {
-            Stmt::Let(n,e,_,annotation)=>{
-                let actual=static_expr_type(e,env,returns);
-                if let (Some(want),Some(got))=(annotation.as_deref(),actual.as_deref()){
-                    if want!=got{return Err(format!("static type error: binding '{n}' expects {want}, initializer is {got}"));}
+fn static_validate_expr(e:&Expr,env:&HashMap<String,String>,returns:&HashMap<String,String>,functions:&HashMap<String,StaticFunction>)->Result<(),String>{
+    match e {
+        Expr::Unary(op,x)=>{
+            static_validate_expr(x,env,returns,functions)?;
+            if let Some(t)=static_expr_type(x,env,returns){
+                let valid=match op{Token::Minus=>t=="int",Token::Bang=>t=="bool",_=>true};
+                if !valid{return Err(format!("static type error: unary operator requires {}, found {t}",if op==&Token::Minus{"int"}else{"bool"}));}
+            }
+        }
+        Expr::Binary(a,op,b)=>{
+            static_validate_expr(a,env,returns,functions)?;static_validate_expr(b,env,returns,functions)?;
+            if let (Some(x),Some(y))=(static_expr_type(a,env,returns),static_expr_type(b,env,returns)){
+                let valid=match op{
+                    Token::AndAnd|Token::OrOr=>x=="bool"&&y=="bool",
+                    Token::Minus|Token::Star|Token::Slash|Token::Percent=>x=="int"&&y=="int",
+                    Token::Less|Token::LessEq|Token::Greater|Token::GreaterEq=>x==y&&(x=="int"||x=="string"),
+                    _=>true
+                };
+                if !valid{return Err(format!("static type error: operator {op:?} does not accept {x} and {y}"));}
+            }
+        }
+        Expr::Call(name,args)=>{
+            for arg in args{static_validate_expr(arg,env,returns,functions)?;}
+            if let Some((params,_))=functions.get(name){
+                if args.len()!=params.len(){return Err(format!("static type error: function '{name}' expects {} arguments, found {}",params.len(),args.len()));}
+                for (index,(arg,expected)) in args.iter().zip(params).enumerate(){
+                    if let (Some(want),Some(got))=(expected.as_deref(),static_expr_type(arg,env,returns).as_deref()){
+                        if want!=got{return Err(format!("static type error: argument {} of '{name}' expects {want}, found {got}",index+1));}
+                    }
                 }
+            } else {
+                let expected:Vec<Option<&str>>=match name.as_str(){
+                    "print"|"str"|"upper"|"lower"|"trim"|"reverse"|"len"|"pop"|"abs"|"type_of"=>vec![None],
+                    "is_empty"=>vec![None],
+                    "starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"=>vec![None,None],
+                    "replace"=>vec![None,None,None],
+                    "assert"=>if args.len()==1{vec![Some("bool")]}else if args.len()==2{vec![Some("bool"),None]}else{Vec::new()},
+                    "range"=>if args.len()==1{vec![Some("int")]}else if args.len()==2{vec![Some("int"),Some("int")]}else{Vec::new()},
+                    _=>Vec::new()
+                };
+                let known=["print","str","upper","lower","trim","reverse","len","pop","abs","type_of","is_empty","starts_with","ends_with","split","join","min","max","contains","replace","assert","range"];
+                if known.contains(&name.as_str()){
+                    if expected.len()!=args.len(){return Err(format!("static type error: '{name}' received {} arguments; expected {}",args.len(),if name=="range"{"one or two"}else if name=="assert"{"one or two"}else{match name.as_str(){"replace"=>"three","starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"=>"two",_=>"one"}}));}
+                    for (index,(arg,want)) in args.iter().zip(expected).enumerate(){
+                        if let (Some(want),Some(got))=(want,static_expr_type(arg,env,returns).as_deref()){
+                            if want!=got{return Err(format!("static type error: argument {} of '{name}' expects {want}, found {got}",index+1));}
+                        }
+                    }
+                }
+            }
+        }
+        Expr::Array(items)=>for item in items{static_validate_expr(item,env,returns,functions)?;},
+        Expr::Index(a,i)=>{static_validate_expr(a,env,returns,functions)?;static_validate_expr(i,env,returns,functions)?;if let Some(t)=static_expr_type(i,env,returns){if t!="int"{return Err(format!("static type error: array index must be int, found {t}"));}}}
+        Expr::Field(a,_)=>static_validate_expr(a,env,returns,functions)?,
+        Expr::Int(_)|Expr::Str(_)|Expr::Bool(_)|Expr::Var(_)=>{},
+    }
+    Ok(())
+}
+fn static_check_stmts(stmts:&[Stmt],env:&mut HashMap<String,String>,returns:&HashMap<String,String>,functions:&HashMap<String,StaticFunction>,expected_return:Option<&str>)->Result<(),String>{
+    for stmt in stmts{
+        match stmt{
+            Stmt::Let(n,e,_,annotation)=>{
+                static_validate_expr(e,env,returns,functions)?;
+                let actual=static_expr_type(e,env,returns);
+                if let (Some(want),Some(got))=(annotation.as_deref(),actual.as_deref()){if want!=got{return Err(format!("static type error: binding '{n}' expects {want}, initializer is {got}"));}}
                 if let Some(t)=annotation.clone().or(actual){env.insert(n.clone(),t);}
             }
             Stmt::Assign(n,e)=>{
-                if let (Some(want),Some(got))=(env.get(n),static_expr_type(e,env,returns)){
-                    if want!=&got{return Err(format!("static type error: assignment to '{n}' expects {want}, value is {got}"));}
-                }
+                static_validate_expr(e,env,returns,functions)?;
+                if let (Some(want),Some(got))=(env.get(n),static_expr_type(e,env,returns)){if want!=&got{return Err(format!("static type error: assignment to '{n}' expects {want}, value is {got}"));}}
             }
             Stmt::If(c,a,b)=>{
+                static_validate_expr(c,env,returns,functions)?;
                 if let Some(t)=static_expr_type(c,env,returns){if t!="bool"{return Err(format!("static type error: condition must be bool, found {t}"));}}
-                let mut left=env.clone(); static_check_stmts(a,&mut left,returns,expected_return)?;
-                let mut right=env.clone(); static_check_stmts(b,&mut right,returns,expected_return)?;
+                let mut left=env.clone();static_check_stmts(a,&mut left,returns,functions,expected_return)?;
+                let mut right=env.clone();static_check_stmts(b,&mut right,returns,functions,expected_return)?;
             }
             Stmt::While(c,body)=>{
+                static_validate_expr(c,env,returns,functions)?;
                 if let Some(t)=static_expr_type(c,env,returns){if t!="bool"{return Err(format!("static type error: condition must be bool, found {t}"));}}
-                let mut nested=env.clone(); static_check_stmts(body,&mut nested,returns,expected_return)?;
+                let mut nested=env.clone();static_check_stmts(body,&mut nested,returns,functions,expected_return)?;
             }
             Stmt::For(_,iter,body)=>{
+                static_validate_expr(iter,env,returns,functions)?;
                 if let Some(t)=static_expr_type(iter,env,returns){if t!="array"{return Err(format!("static type error: for loop requires array, found {t}"));}}
-                let mut nested=env.clone(); static_check_stmts(body,&mut nested,returns,expected_return)?;
+                let mut nested=env.clone();static_check_stmts(body,&mut nested,returns,functions,expected_return)?;
             }
             Stmt::Return(value)=>{
-                let actual=match value{Some(expr)=>static_expr_type(expr,env,returns),None=>Some("unit".into())};
+                let actual=match value{Some(expr)=>{static_validate_expr(expr,env,returns,functions)?;static_expr_type(expr,env,returns)},None=>Some("unit".into())};
                 if let (Some(want),Some(actual))=(expected_return,actual){if want!=actual{return Err(format!("static type error: function returns {actual}, declared {want}"));}}
             }
-            Stmt::Function(_,_,_,_)|Stmt::Struct(_,_)|Stmt::Enum(_,_)|Stmt::Import(_)=>{},
             Stmt::Match(value,arms)=>{
-                let _=static_expr_type(value,env,returns);
-                for (_,body) in arms{let mut nested=env.clone();static_check_stmts(body,&mut nested,returns,expected_return)?;}
+                static_validate_expr(value,env,returns,functions)?;
+                for (_,body) in arms{let mut nested=env.clone();static_check_stmts(body,&mut nested,returns,functions,expected_return)?;}
             }
-            Stmt::Expr(e)=>{let _=static_expr_type(e,env,returns);}
-            Stmt::IndexAssign(_,_,_)|Stmt::FieldAssign(_,_,_)|Stmt::Break|Stmt::Continue=>{},
+            Stmt::Expr(e)=>static_validate_expr(e,env,returns,functions)?,
+            Stmt::IndexAssign(a,i,v)=>{
+                static_validate_expr(a,env,returns,functions)?;static_validate_expr(i,env,returns,functions)?;static_validate_expr(v,env,returns,functions)?;
+                if let Some(t)=static_expr_type(i,env,returns){if t!="int"{return Err(format!("static type error: array index must be int, found {t}"));}}
+                if let Some(t)=static_expr_type(a,env,returns){if t!="array"{return Err(format!("static type error: indexed assignment requires array, found {t}"));}}
+            }
+            Stmt::FieldAssign(a,_,v)=>{static_validate_expr(a,env,returns,functions)?;static_validate_expr(v,env,returns,functions)?;}
+            Stmt::Function(_,_,_,_)|Stmt::Struct(_,_)|Stmt::Enum(_,_)|Stmt::Import(_)|Stmt::Break|Stmt::Continue=>{},
         }
     }
     Ok(())
 }
 fn static_check(program:&[Stmt])->Result<(),String>{
-    let mut returns=HashMap::new();
-    for stmt in program{if let Stmt::Function(name,_,ret,_)=stmt{if let Some(t)=ret{returns.insert(name.clone(),t.clone());}}}
-    let mut globals=HashMap::new();
-    static_check_stmts(program,&mut globals,&returns,None)?;
+    let mut returns=HashMap::new();let mut functions:HashMap<String,StaticFunction>=HashMap::new();
+    let mut declarations=HashSet::new();
     for stmt in program{
-        if let Stmt::Function(_,params,ret,body)=stmt{
+        let name=match stmt{Stmt::Function(n,_,_,_)|Stmt::Struct(n,_)|Stmt::Enum(n,_)=>Some(n),_=>None};
+        if let Some(name)=name{if !declarations.insert(name.clone()){return Err(format!("static type error: duplicate top-level declaration '{name}'"));}}
+        if let Stmt::Function(name,params,ret,_)=stmt{
+            if params.iter().map(|(n,_)|n).collect::<HashSet<_>>().len()!=params.len(){return Err(format!("static type error: function '{name}' has duplicate parameter names"));}
+            functions.insert(name.clone(),(params.iter().map(|(_,t)|t.clone()).collect(),ret.clone()));
+            if let Some(t)=ret{returns.insert(name.clone(),t.clone());}
+        }
+    }
+    let mut globals=HashMap::new();
+    static_check_stmts(program,&mut globals,&returns,&functions,None)?;
+    for stmt in program{
+        if let Stmt::Function(name,params,ret,body)=stmt{
             let mut local=globals.clone();
-            for (name,ty) in params{if let Some(t)=ty{local.insert(name.clone(),t.clone());}}
-            static_check_stmts(body,&mut local,&returns,ret.as_deref())?;
+            for (param,ty) in params{if let Some(t)=ty{local.insert(param.clone(),t.clone());}}
+            static_check_stmts(body,&mut local,&returns,&functions,ret.as_deref()).map_err(|e|format!("in function '{name}': {e}"))?;
         }
     }
     Ok(())
 }
 
 fn check_file(path:&str)->Result<(),String>{let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;static_check(&ast)?;println!("Syntax, imports and statically decidable types validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.14.1 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.15.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
     println!("VYRON 0.14.1 REPL — type :quit to exit");
@@ -508,6 +582,11 @@ fn main(){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn static_checker_rejects_function_argument_type(){let ast={let t=lex("fn take(x: int) -> int { return x }\ntake(\"wrong\")").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("argument 1 of 'take' expects int"));}
+    #[test] fn static_checker_rejects_function_arity(){let ast={let t=lex("fn take(x: int) { print(x) }\ntake()").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("expects 1 arguments"));}
+    #[test] fn static_checker_rejects_bad_boolean_operator(){let ast={let t=lex("let x = 1 && true").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("does not accept int and bool"));}
+    #[test] fn static_checker_rejects_duplicate_declaration(){let ast={let t=lex("fn same() {}\nfn same() {}").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("duplicate top-level declaration"));}
+    #[test] fn static_checker_accepts_string_concatenation(){let ast={let t=lex("let x = \"a\" + 2").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
     #[test] fn static_checker_rejects_obvious_binding_mismatch(){let ast={let t=lex("let x: int = \"bad\"").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("static type error"));}
     #[test] fn static_checker_rejects_non_boolean_condition(){let ast={let t=lex("if 7 { print(1) }").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("condition must be bool"));}
     #[test] fn static_checker_does_not_guess_unknown_return_expression_type(){let ast={let t=lex("fn value() -> int { return external() }").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
