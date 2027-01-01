@@ -598,7 +598,7 @@ fn c_expr(e:&Expr)->Result<String,String>{
             let symbol=match op{Token::Plus=>"+",Token::Minus=>"-",Token::Star=>"*",Token::Slash=>"/",Token::Percent=>"%",Token::EqEq=>"==",Token::BangEq=>"!=",Token::Less=>"<",Token::LessEq=>"<=",Token::Greater=>">",Token::GreaterEq=>">=",Token::AndAnd=>"&&",Token::OrOr=>"||",_=>return Err("native C backend: unsupported binary operator".into())};
             format!("({} {symbol} {})",c_expr(a)?,c_expr(b)?)
         }
-        Expr::Call(name,args) if name=="print"=>return Err("native C backend: print is supported only as a statement".into()),
+        Expr::Call(name,_) if name=="print"=>return Err("native C backend: print is supported only as a statement".into()),
         Expr::Call(name,args)=>{
             let args=args.iter().map(c_expr).collect::<Result<Vec<_>,_>>()?;
             format!("{}({})",c_ident(name),args.join(", "))
@@ -649,7 +649,7 @@ fn generate_c(ast:&[Stmt])->Result<String,String>{
     let mut functions=Vec::new();let mut returns=HashMap::new();
     for stmt in ast{match stmt{
         Stmt::Function(name,params,ret,body)=>{
-            if functions.iter().any(|entry|entry.0==*name){return Err(format!("native C backend: duplicate function '{name}'"));}
+            if functions.iter().any(|entry|entry.0.as_str()==name.as_str()){return Err(format!("native C backend: duplicate function '{name}'"));}
             let ret=ret.clone().unwrap_or_else(||"unit".into());
             if ret!="unit"&&ret!="int"&&ret!="bool"{return Err(format!("native C backend: function '{name}' return type '{ret}' is unsupported"));}
             for (p,t) in params{if !matches!(t.as_deref(),Some("int")|Some("bool")){return Err(format!("native C backend: parameter '{p}' in '{name}' must have an explicit int or bool type"));}}
@@ -697,7 +697,7 @@ fn build_native(source:&str,output:Option<&str>)->Result<(),String>{
     fs::write(&c_path,&c).map_err(|e|format!("cannot write generated C source {}: {e}",c_path.display()))?;
     let mut candidates=if cfg!(windows){vec!["cl","clang","gcc"]}else{vec!["cc","clang","gcc"]};
     let compiler=candidates.drain(..).find(|name|{
-        if cfg!(windows)&&*name=="cl"{return process::process::Command::new("where").arg(name).output().map(|x|x.status.success()).unwrap_or(false);}
+        if cfg!(windows)&&*name=="cl"{return process::Command::new("where").arg(name).output().map(|x|x.status.success()).unwrap_or(false);}
         process::Command::new(name).arg("--version").output().map(|x|x.status.success()).unwrap_or(false)
     }).ok_or("no supported C compiler found (install MSVC cl, clang, gcc or cc)")?;
     let status=if cfg!(windows)&&compiler=="cl"{
@@ -1067,6 +1067,18 @@ fn main(){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn native_backend_emits_c_for_integer_program(){
+        let t=lex("fn add(a: int, b: int) -> int { return a + b }\nfn main() { let answer: int = add(19, 23)\nprint(answer) }").unwrap();
+        let mut p=Parser{t,p:0};let ast=p.program().unwrap();static_check(&ast).unwrap();
+        let c=generate_c(&ast).unwrap();
+        assert!(c.contains("vyron_fn_add"));
+        assert!(c.contains("printf"));
+        assert!(c.contains("return (v_a + v_b)"));
+    }
+    #[test] fn native_backend_rejects_unsupported_string_program(){
+        let t=lex("fn main() { print(\"hello\") }").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();
+        assert!(generate_c(&ast).unwrap_err().contains("supports only integer/boolean"));
+    }
     #[test] fn failed_function_parameter_binding_restores_scope(){let t=lex("fn typed(value: int) -> int { return value }\nfn good() -> int { return 9 }").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let mut vm=Vm::new();vm.exec(&ast).unwrap();assert!(vm.eval(&Expr::Call("typed".into(),vec![Expr::Str("bad".into())])).is_err());assert_eq!(vm.scopes.len(),1);assert_eq!(vm.eval(&Expr::Call("good".into(),Vec::new())).unwrap(),Value::Int(9));}
     #[test] fn static_checker_rejects_unknown_variable(){let ast={let t=lex("print(missing_value)").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("unknown variable 'missing_value'"));}
     #[test] fn static_checker_allows_untyped_function_parameters(){let ast={let t=lex("fn identity(value) { return value }\nprint(identity(3))").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
