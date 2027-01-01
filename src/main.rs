@@ -668,11 +668,10 @@ fn generate_c(ast:&[Stmt])->Result<String,String>{
     c.push('\n');
     for (name,params,ret,body) in &functions{
         let cparams=if params.is_empty(){"void".into()}else{params.iter().map(|(n,_)|format!("int64_t v_{n}")).collect::<Vec<_>>().join(", ")};
-        let is_unit=ret.as_deref()==Some("unit");
-        c.push_str(&format!("static {} {}({cparams}) {{\n",if is_unit{"void"}else{"int64_t"},c_ident(name)));
+        c.push_str(&format!("static int64_t {}({cparams}) {{\n",c_ident(name)));
         let mut env=HashMap::new();for (n,t) in params{env.insert(n.clone(),t.clone().unwrap_or_default());}
         for stmt in body{c_stmt(stmt,&mut c,1,&mut env,&returns)?;}
-        if is_unit{c.push_str("    return;\n");}else{c.push_str("    return 0;\n");}
+        c.push_str("    return 0;\n");
         c.push_str("}\n\n");
     }
     c.push_str("int main(void) { ");
@@ -698,13 +697,13 @@ fn build_native(source:&str,output:Option<&str>)->Result<(),String>{
     fs::write(&c_path,&c).map_err(|e|format!("cannot write generated C source {}: {e}",c_path.display()))?;
     let mut candidates=if cfg!(windows){vec!["cl","clang","gcc"]}else{vec!["cc","clang","gcc"]};
     let compiler=candidates.drain(..).find(|name|{
-        if cfg!(windows)&&*name=="cl"{return process::Command::new("where").arg(name).output().map(|x|x.status.success()).unwrap_or(false);}
-        Command::new(name).arg("--version").output().map(|x|x.status.success()).unwrap_or(false)
+        if cfg!(windows)&&*name=="cl"{return process::process::Command::new("where").arg(name).output().map(|x|x.status.success()).unwrap_or(false);}
+        process::Command::new(name).arg("--version").output().map(|x|x.status.success()).unwrap_or(false)
     }).ok_or("no supported C compiler found (install MSVC cl, clang, gcc or cc)")?;
     let status=if cfg!(windows)&&compiler=="cl"{
-        Command::new(compiler).arg("/nologo").arg("/O2").arg(format!("/Fe:{}",out.display())).arg(&c_path).status()
+        process::Command::new(compiler).arg("/nologo").arg("/O2").arg(format!("/Fe:{}",out.display())).arg(&c_path).status()
     }else{
-        Command::new(compiler).arg("-std=c11").arg("-O2").arg(&c_path).arg("-o").arg(&out).status()
+        process::Command::new(compiler).arg("-std=c11").arg("-O2").arg(&c_path).arg("-o").arg(&out).status()
     }.map_err(|e|format!("cannot start C compiler '{compiler}': {e}"))?;
     if !status.success(){return Err(format!("C compiler '{compiler}' failed; generated source retained at {}",c_path.display()));}
     println!("Built native executable: {}",out.display());
