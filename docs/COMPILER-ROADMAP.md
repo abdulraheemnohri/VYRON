@@ -2,6 +2,10 @@
 
 This document separates working deliverables from compiler goals that still require implementation.
 
+## Native source compiler (0.18.0)
+
+`vyron emit-c <file.vy> [-o output.c]` lowers a constrained VYRON AST subset to C11. `vyron build <file.vy> [-o output]` writes a `.vyron.c` sidecar and invokes an installed C compiler to create a standalone host executable. Supported constructs: top-level functions, typed `int`/`bool` parameters and return annotations, integer/boolean literals and operators, local int/bool bindings, assignment, calls, `print`, `if/else`, `while`, `break`, `continue` and `return`. Unsupported features fail with a diagnostic rather than silently falling back to interpretation. Strings, arrays, structs, enums, imports, for-in, dynamic types and the complete standard library are not compiled yet. The backend uses C as a portable lowering target, not direct LLVM/Cranelift machine-code emission.
+
 ## Native distribution (CI configuration)
 
 Tagged releases build the VYRON Rust CLI/runtime for:
@@ -27,6 +31,14 @@ The compiler now has a typed, inspectable IR and AST lowering for expressions, d
 ## CFG foundation (0.17.0)
 
 The typed IR can now be lowered into basic blocks and explicit terminators for branches, loops, match dispatch, returns, break and continue. The CFG validator checks dense block IDs, valid entry blocks, edge targets and duplicate function names. `vyron cfg file.vy` prints the graph. Constant folding is available through `vyron ir --optimize`. A backend trait defines the native/WASM emission boundary, but no executable code generator exists yet.
+
+## Remaining native compiler work
+
+- Expand the backend to strings, arrays, structs, enums, imports and all standard-library operations.
+- Add overflow/division semantics matching the interpreter and a runtime ABI.
+- Add source spans, debug metadata and target-specific diagnostics.
+- Add differential tests comparing interpreter and compiled-program output.
+- Test Windows MSVC and GNU/Clang toolchains on actual runners.
 
 ## Required compiler architecture
 
