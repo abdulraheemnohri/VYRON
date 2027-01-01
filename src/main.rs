@@ -816,12 +816,119 @@ fn ir_file(path:&str,check_only:bool,optimize:bool)->Result<(),String>{
     Ok(())
 }
 
+
+#[derive(Clone, Debug)]
+enum CfgTerminator {
+    Unreachable, Jump(usize),
+    Branch { condition: IrExpr, then_block: usize, else_block: usize },
+    ForEach { name: String, iterable: IrExpr, body: usize, exit: usize },
+    Switch { value: IrExpr, arms: Vec<(String,usize)>, fallback: usize },
+    Return(Option<IrExpr>), Stop,
+}
+#[derive(Clone, Debug)]
+struct BasicBlock { id: usize, instructions: Vec<IrStmt>, terminator: CfgTerminator }
+#[derive(Clone, Debug)]
+struct CfgFunction { name: String, params: Vec<(String,IrType)>, return_type: IrType, entry: usize, blocks: Vec<BasicBlock> }
+#[derive(Clone, Debug, Default)]
+struct CfgProgram { functions: Vec<CfgFunction> }
+struct CfgBuilder { blocks: Vec<BasicBlock>, loops: Vec<(usize,usize)> }
+impl CfgBuilder {
+    fn new()->Self{Self{blocks:vec![BasicBlock{id:0,instructions:Vec::new(),terminator:CfgTerminator::Unreachable}],loops:Vec::new()}}
+    fn new_block(&mut self)->usize{let id=self.blocks.len();self.blocks.push(BasicBlock{id,instructions:Vec::new(),terminator:CfgTerminator::Unreachable});id}
+    fn terminate(&mut self,id:usize,term:CfgTerminator){self.blocks[id].terminator=term;}
+    fn lower(&mut self,body:&[IrStmt],mut current:Option<usize>)->Result<Option<usize>,String>{
+        for stmt in body{
+            let Some(id)=current else{break};
+            match stmt{
+                IrStmt::If{condition,then_body,else_body}=>{
+                    let yes=self.new_block();let no=self.new_block();let merge=self.new_block();
+                    self.terminate(id,CfgTerminator::Branch{condition:condition.clone(),then_block:yes,else_block:no});
+                    if let Some(end)=self.lower(then_body,Some(yes))?{self.terminate(end,CfgTerminator::Jump(merge));}
+                    if let Some(end)=self.lower(else_body,Some(no))?{self.terminate(end,CfgTerminator::Jump(merge));}
+                    current=Some(merge);
+                }
+                IrStmt::While{condition,body}=>{
+                    let cond=self.new_block();let loop_body=self.new_block();let exit=self.new_block();
+                    self.terminate(id,CfgTerminator::Jump(cond));
+                    self.terminate(cond,CfgTerminator::Branch{condition:condition.clone(),then_block:loop_body,else_block:exit});
+                    self.loops.push((cond,exit));let end=self.lower(body,Some(loop_body))?;self.loops.pop();
+                    if let Some(end)=end{self.terminate(end,CfgTerminator::Jump(cond));}current=Some(exit);
+                }
+                IrStmt::For{name,iterable,body}=>{
+                    let loop_body=self.new_block();let exit=self.new_block();
+                    self.terminate(id,CfgTerminator::ForEach{name:name.clone(),iterable:iterable.clone(),body:loop_body,exit});
+                    self.loops.push((id,exit));let end=self.lower(body,Some(loop_body))?;self.loops.pop();
+                    if let Some(end)=end{self.terminate(end,CfgTerminator::Jump(id));}current=Some(exit);
+                }
+                IrStmt::Match{value,arms}=>{
+                    let merge=self.new_block();let mut targets=Vec::new();let mut arm_blocks=Vec::new();let mut fallback=merge;
+                    for (label,_) in arms{let target=self.new_block();if label=="_"{fallback=target;}targets.push((label.clone(),target));arm_blocks.push(target);}
+                    self.terminate(id,CfgTerminator::Switch{value:value.clone(),arms:targets,fallback});
+                    for ((_,body),target) in arms.iter().zip(arm_blocks){if let Some(end)=self.lower(body,Some(target))?{self.terminate(end,CfgTerminator::Jump(merge));}}
+                    current=Some(merge);
+                }
+                IrStmt::Return(value)=>{self.terminate(id,CfgTerminator::Return(value.clone()));current=None;}
+                IrStmt::Break=>{let (_,exit)=self.loops.last().copied().ok_or("CFG lowering: break outside loop")?;self.terminate(id,CfgTerminator::Jump(exit));current=None;}
+                IrStmt::Continue=>{let (head,_)=self.loops.last().copied().ok_or("CFG lowering: continue outside loop")?;self.terminate(id,CfgTerminator::Jump(head));current=None;}
+                _=>{self.blocks[id].instructions.push(stmt.clone());}
+            }
+        }
+        Ok(current)
+    }
+}
+fn validate_cfg_function(function:&CfgFunction)->Result<(),String>{
+    let count=function.blocks.len();
+    if count==0||function.entry>=count{return Err(format!("CFG '{}': invalid entry block",function.name));}
+    for (index,block) in function.blocks.iter().enumerate(){
+        if block.id!=index{return Err(format!("CFG '{}': block IDs must be dense and ordered",function.name));}
+        let targets:Vec<usize>=match &block.terminator{
+            CfgTerminator::Jump(n)=>vec![*n],
+            CfgTerminator::Branch{then_block,else_block,..}=>vec![*then_block,*else_block],
+            CfgTerminator::ForEach{body,exit,..}=>vec![*body,*exit],
+            CfgTerminator::Switch{arms,fallback,..}=>arms.iter().map(|(_,n)|*n).chain(std::iter::once(*fallback)).collect(),
+            _=>Vec::new(),
+        };
+        for target in targets{if target>=count{return Err(format!("CFG '{}': block {} references missing block {target}",function.name,block.id));}}
+    }
+    Ok(())
+}
+fn cfg_from_ir(module:&IrModule)->Result<CfgProgram,String>{
+    let mut result=CfgProgram::default();let mut top=Vec::new();
+    for stmt in &module.statements{
+        match stmt{
+            IrStmt::Function{name,params,return_type,body}=>{
+                let mut b=CfgBuilder::new();let end=b.lower(body,Some(0))?;if let Some(id)=end{b.terminate(id,CfgTerminator::Stop);}
+                let f=CfgFunction{name:name.clone(),params:params.clone(),return_type:return_type.clone(),entry:0,blocks:b.blocks};validate_cfg_function(&f)?;result.functions.push(f);
+            }
+            IrStmt::Struct{..}|IrStmt::Enum{..}=>{},
+            other=>top.push(other.clone()),
+        }
+    }
+    if !top.is_empty(){let mut b=CfgBuilder::new();let end=b.lower(&top,Some(0))?;if let Some(id)=end{b.terminate(id,CfgTerminator::Stop);}
+        let f=CfgFunction{name:"main".into(),params:Vec::new(),return_type:IrType::Unit,entry:0,blocks:b.blocks};validate_cfg_function(&f)?;result.functions.insert(0,f);}
+    if result.functions.is_empty(){result.functions.push(CfgFunction{name:"main".into(),params:Vec::new(),return_type:IrType::Unit,entry:0,blocks:vec![BasicBlock{id:0,instructions:Vec::new(),terminator:CfgTerminator::Stop}]});}
+    let mut names=HashSet::new();for f in &result.functions{if !names.insert(f.name.clone()){return Err(format!("CFG: duplicate function '{}'",f.name));}}
+    Ok(result)
+}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum BackendTarget{Native,Wasm}
+trait CodegenBackend{
+    fn target(&self)->BackendTarget;
+    fn emit(&self,program:&CfgProgram)->Result<Vec<u8>,String>;
+}
+fn cfg_file(path:&str)->Result<(),String>{
+    let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;static_check(&ast)?;
+    let ir=lower_to_ir(&ast)?;let cfg=cfg_from_ir(&ir)?;
+    println!("VYRON CFG v0.17.0\n{cfg:#?}");Ok(())
+}
+
 fn main(){
     let a:Vec<String>=env::args().skip(1).collect();
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>check_file(f),
         [c,f] if c=="ir"=>ir_file(f,false,false),
+        [c,f] if c=="cfg"=>cfg_file(f),
         [c,flag,f] if c=="ir"&&flag=="--check"=>ir_file(f,true,false),
         [c,flag,f] if c=="ir"&&flag=="--optimize"=>ir_file(f,false,true),
         [c,f] if c=="fmt"=>format_file(f,false),
@@ -917,5 +1024,15 @@ mod tests{
     #[test] fn typed_ir_lowers_functions_and_control_flow(){let t=lex("fn twice(x: int) -> int { if x > 0 { return x * 2 } else { return 0 } }").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let ir=lower_to_ir(&ast).unwrap();assert!(matches!(ir.statements.first(),Some(IrStmt::Function{..})));}
     #[test] fn typed_ir_rejects_unknown_variable(){let t=lex("print(missing)").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();assert!(lower_to_ir(&ast).is_err());}
     #[test] fn typed_ir_preserves_array_index_and_struct_field_nodes(){let t=lex("struct Point { x: int }\nlet p = Point(1)\nprint(p.x)\nlet a = [1]\nprint(a[0])").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let ir=lower_to_ir(&ast).unwrap();assert_eq!(ir.statements.len(),5);}
+
+    #[test] fn cfg_builds_valid_branch_and_loop_graph(){
+        let t=lex("let x = 1\nif x > 0 { print(x) } else { print(0) }\nwhile x > 0 { break }").unwrap();
+        let mut p=Parser{t,p:0};let ast=p.program().unwrap();let ir=lower_to_ir(&ast).unwrap();let cfg=cfg_from_ir(&ir).unwrap();
+        validate_cfg_function(&cfg.functions[0]).unwrap();assert!(cfg.functions[0].blocks.len()>=7);
+    }
+    #[test] fn cfg_rejects_break_outside_loop(){
+        let t=lex("break").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let ir=lower_to_ir(&ast).unwrap();
+        assert!(cfg_from_ir(&ir).unwrap_err().contains("break outside loop"));
+    }
 
 }
