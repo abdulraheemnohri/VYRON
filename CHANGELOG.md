@@ -1,3 +1,11 @@
+## 0.17.0 — Conservative IR optimization
+
+- Add recursive IR constant folding for checked integer arithmetic and comparisons.
+- Fold boolean comparisons, conjunction/disjunction, and unary boolean/integer operators.
+- Preserve overflow and division-by-zero operations rather than changing runtime error behavior.
+- Add `vyron ir --optimize <file.vy>` and regression tests.
+- Clarify that optimization does not yet generate native code or WebAssembly.
+
 # Changelog\n\n## 0.16.0 — Typed intermediate representation foundation\n\n- Add a typed IR model for primitive, array, struct, enum and unknown types.\n- Lower expressions and statements, including functions, control flow, collections, field/index access, structs, enums and match arms.\n- Add `vyron ir <file.vy>` to print the lowered IR and `vyron ir --check <file.vy>` to validate it.\n- Add IR regression tests.\n- Clarify that native and source-to-WASM code generation remain future work.\n\n# Changelog
 
 ## 0.15.1 — Static symbol checks and VM cleanup
