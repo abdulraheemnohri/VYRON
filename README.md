@@ -33,6 +33,13 @@ Version 0.11 added `assert`, `abs`, `min` and `max`. Version 0.12 added string a
 
 Not implemented yet: complete flow-sensitive type checking, generic and collection-element types, enum/struct type inference in the checker, full control-flow return analysis, module namespaces and visibility controls, bytecode VM, optimizer, native machine-code or source-to-WebAssembly backend, async/concurrency, package manager, debugger and language server. The 0.14 checker is deliberately conservative: expressions it cannot determine statically are left to existing runtime checks. These remain future milestones, not current features.
 
+## Project documentation
+
+- [Language guide](docs/LANGUAGE-GUIDE.md)
+- [Compiler and ecosystem roadmap](docs/COMPILER-ROADMAP.md)
+- [Changelog](CHANGELOG.md)
+- [Contributing guide](CONTRIBUTING.md)
+
 ## Requirements
 
 - Rust stable toolchain with Cargo
