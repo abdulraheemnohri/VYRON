@@ -1,0 +1,63 @@
+name: VYRON CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Native checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Test
+        run: cargo test --locked
+      - name: Build native CLI
+        run: cargo build --release --locked
+      - name: Verify executable (Unix)
+        if: runner.os != 'Windows'
+        run: ./target/release/vyron version
+      - name: Verify executable (Windows)
+        if: runner.os == 'Windows'
+        run: .\target\release\vyron.exe version
+      - name: Upload native executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyron-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            target/release/vyron
+            target/release/vyron.exe
+          if-no-files-found: ignore
+          retention-days: 14
+
+  wasi:
+    name: WASI interpreter build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - name: Build WASI CLI
+        run: cargo build --release --locked --target wasm32-wasip1
+      - name: Upload WASI module
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyron-wasi-wasm32-wasip1
+          path: target/wasm32-wasip1/release/vyron.wasm
+          if-no-files-found: error
+          retention-days: 14
