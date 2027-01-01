@@ -1,3 +1,10 @@
+## 0.18.0 — Native compiler subset
+
+- Add `vyron emit-c` to generate C11 source for a documented int/bool language subset.
+- Add `vyron build` to invoke a local C compiler and create a standalone native executable.
+- Add a native compiler smoke-test example for CI.
+- Unsupported language constructs fail explicitly; this is not yet a full-language native backend.
+
 ## 0.17.0 — Control-flow graph and backend foundation
 
 - Add per-function and top-level basic-block CFG construction.
