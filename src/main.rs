@@ -587,18 +587,180 @@ fn static_check(program:&[Stmt])->Result<(),String>{
 }
 
 fn check_file(path:&str)->Result<(),String>{let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;static_check(&ast)?;println!("Syntax, imports and statically decidable types validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.15.1 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.16.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
     println!("VYRON 0.15.1 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
+
+#[derive(Clone, Debug, PartialEq)]
+enum IrType { Unit, Int, String, Bool, Array, Struct(String), Enum(String), Unknown }
+impl IrType {
+    fn from_name(name: Option<&str>) -> Self { match name { Some("unit")=>Self::Unit,Some("int")=>Self::Int,Some("string")=>Self::String,Some("bool")=>Self::Bool,Some("array")=>Self::Array,_=>Self::Unknown } }
+}
+#[derive(Clone, Debug)]
+struct IrExpr { ty: IrType, kind: IrExprKind }
+#[derive(Clone, Debug)]
+enum IrExprKind {
+    Int(i64), String(String), Bool(bool), Variable(String),
+    Unary { op: String, value: Box<IrExpr> },
+    Binary { op: String, left: Box<IrExpr>, right: Box<IrExpr> },
+    Call { name: String, args: Vec<IrExpr> },
+    Array(Vec<IrExpr>), Index { array: Box<IrExpr>, index: Box<IrExpr> },
+    Field { object: Box<IrExpr>, name: String },
+}
+#[derive(Clone, Debug)]
+enum IrStmt {
+    Let { name: String, ty: IrType, mutable: bool, value: IrExpr },
+    Assign { name: String, value: IrExpr },
+    IndexAssign { array: IrExpr, index: IrExpr, value: IrExpr },
+    FieldAssign { object: IrExpr, field: String, value: IrExpr },
+    Evaluate(IrExpr), Return(Option<IrExpr>),
+    If { condition: IrExpr, then_body: Vec<IrStmt>, else_body: Vec<IrStmt> },
+    While { condition: IrExpr, body: Vec<IrStmt> },
+    For { name: String, iterable: IrExpr, body: Vec<IrStmt> },
+    Break, Continue,
+    Function { name: String, params: Vec<(String,IrType)>, return_type: IrType, body: Vec<IrStmt> },
+    Struct { name: String, fields: Vec<(String,IrType)> },
+    Enum { name: String, variants: Vec<String> },
+    Match { value: IrExpr, arms: Vec<(String,Vec<IrStmt>)> },
+}
+#[derive(Clone, Debug, Default)]
+struct IrModule { statements: Vec<IrStmt> }
+
+fn ir_type_name(ty: &IrType) -> String { match ty {
+    IrType::Unit=>"unit".into(),IrType::Int=>"int".into(),IrType::String=>"string".into(),
+    IrType::Bool=>"bool".into(),IrType::Array=>"array".into(),IrType::Struct(n)=>format!("struct {n}"),
+    IrType::Enum(n)=>format!("enum {n}"),IrType::Unknown=>"unknown".into()
+}}
+fn ir_expr_type(expr: &Expr, env: &HashMap<String,IrType>, returns: &HashMap<String,IrType>, structs: &HashMap<String,Vec<(String,Option<String>)>>, enums: &HashSet<String>) -> Result<IrExpr,String> {
+    let (kind,ty)=match expr {
+        Expr::Int(n)=>(IrExprKind::Int(*n),IrType::Int),
+        Expr::Str(s)=>(IrExprKind::String(s.clone()),IrType::String),
+        Expr::Bool(b)=>(IrExprKind::Bool(*b),IrType::Bool),
+        Expr::Var(n)=>{
+            let ty=env.get(n).cloned().ok_or_else(||format!("IR lowering: unknown variable '{n}'"))?;
+            (IrExprKind::Variable(n.clone()),ty)
+        }
+        Expr::Unary(op,value)=>{
+            let value=ir_expr_type(value,env,returns,structs,enums)?;
+            let ty=match op {Token::Bang=>IrType::Bool,Token::Minus=>IrType::Int,_=>IrType::Unknown};
+            (IrExprKind::Unary{op:format!("{op:?}"),value:Box::new(value)},ty)
+        }
+        Expr::Binary(left,op,right)=>{
+            let left=ir_expr_type(left,env,returns,structs,enums)?;
+            let right=ir_expr_type(right,env,returns,structs,enums)?;
+            let ty=match op {
+                Token::EqEq|Token::BangEq|Token::Less|Token::LessEq|Token::Greater|Token::GreaterEq|Token::AndAnd|Token::OrOr=>IrType::Bool,
+                Token::Plus if left.ty==IrType::String||right.ty==IrType::String=>IrType::String,
+                Token::Plus|Token::Minus|Token::Star|Token::Slash|Token::Percent=>IrType::Int,
+                _=>IrType::Unknown
+            };
+            (IrExprKind::Binary{op:format!("{op:?}"),left:Box::new(left),right:Box::new(right)},ty)
+        }
+        Expr::Call(name,args)=>{
+            let lowered=args.iter().map(|a|ir_expr_type(a,env,returns,structs,enums)).collect::<Result<Vec<_>,_>>()?;
+            let ty=returns.get(name).cloned().or_else(||if structs.contains_key(name){Some(IrType::Struct(name.clone()))}else if enums.contains(name){Some(IrType::Enum(name.clone()))}else{None}).unwrap_or(IrType::Unknown);
+            (IrExprKind::Call{name:name.clone(),args:lowered},ty)
+        }
+        Expr::Array(items)=>{
+            let lowered=items.iter().map(|a|ir_expr_type(a,env,returns,structs,enums)).collect::<Result<Vec<_>,_>>()?;
+            (IrExprKind::Array(lowered),IrType::Array)
+        }
+        Expr::Index(array,index)=>{
+            let array=ir_expr_type(array,env,returns,structs,enums)?;
+            let index=ir_expr_type(index,env,returns,structs,enums)?;
+            (IrExprKind::Index{array:Box::new(array),index:Box::new(index)},IrType::Unknown)
+        }
+        Expr::Field(object,name)=>{
+            let object=ir_expr_type(object,env,returns,structs,enums)?;
+            (IrExprKind::Field{object:Box::new(object),name:name.clone()},IrType::Unknown)
+        }
+    };
+    Ok(IrExpr{ty,kind})
+}
+fn lower_ir_block(body:&[Stmt], env:&mut HashMap<String,IrType>, returns:&HashMap<String,IrType>, structs:&HashMap<String,Vec<(String,Option<String>)>>, enums:&HashSet<String>) -> Result<Vec<IrStmt>,String> {
+    let mut out=Vec::new();
+    for stmt in body {
+        match stmt {
+            Stmt::Let(name,value,mutable,annotation)=>{
+                let value=ir_expr_type(value,env,returns,structs,enums)?;
+                let ty=if let Some(t)=annotation{IrType::from_name(Some(t))}else{value.ty.clone()};
+                env.insert(name.clone(),ty.clone());
+                out.push(IrStmt::Let{name:name.clone(),ty,mutable:*mutable,value});
+            }
+            Stmt::Assign(name,value)=>{
+                let value=ir_expr_type(value,env,returns,structs,enums)?;
+                if let Some(expected)=env.get(name){if *expected!=IrType::Unknown&&value.ty!=IrType::Unknown&&*expected!=value.ty{return Err(format!("IR lowering: assignment type mismatch for '{name}'"));}}
+                out.push(IrStmt::Assign{name:name.clone(),value});
+            }
+            Stmt::IndexAssign(a,i,v)=>out.push(IrStmt::IndexAssign{array:ir_expr_type(a,env,returns,structs,enums)?,index:ir_expr_type(i,env,returns,structs,enums)?,value:ir_expr_type(v,env,returns,structs,enums)?}),
+            Stmt::FieldAssign(o,n,v)=>out.push(IrStmt::FieldAssign{object:ir_expr_type(o,env,returns,structs,enums)?,field:n.clone(),value:ir_expr_type(v,env,returns,structs,enums)?}),
+            Stmt::Expr(e)=>out.push(IrStmt::Evaluate(ir_expr_type(e,env,returns,structs,enums)?)),
+            Stmt::Return(value)=>out.push(IrStmt::Return(value.as_ref().map(|v|ir_expr_type(v,env,returns,structs,enums)).transpose()?)),
+            Stmt::If(cond,yes,no)=>{
+                let condition=ir_expr_type(cond,env,returns,structs,enums)?;
+                let mut yes_env=env.clone();let mut no_env=env.clone();
+                out.push(IrStmt::If{condition,then_body:lower_ir_block(yes,&mut yes_env,returns,structs,enums)?,else_body:lower_ir_block(no,&mut no_env,returns,structs,enums)?});
+            }
+            Stmt::While(cond,body)=>{
+                let condition=ir_expr_type(cond,env,returns,structs,enums)?;
+                let mut nested=env.clone();
+                out.push(IrStmt::While{condition,body:lower_ir_block(body,&mut nested,returns,structs,enums)?});
+            }
+            Stmt::For(name,iter,body)=>{
+                let iterable=ir_expr_type(iter,env,returns,structs,enums)?;
+                let mut nested=env.clone();nested.insert(name.clone(),IrType::Unknown);
+                out.push(IrStmt::For{name:name.clone(),iterable,body:lower_ir_block(body,&mut nested,returns,structs,enums)?});
+            }
+            Stmt::Break=>out.push(IrStmt::Break),Stmt::Continue=>out.push(IrStmt::Continue),
+            Stmt::Function(name,params,ret,body)=>{
+                let mut nested=HashMap::new();
+                let lowered_params=params.iter().map(|(n,t)|{let ty=IrType::from_name(t.as_deref());nested.insert(n.clone(),ty.clone());(n.clone(),ty)}).collect();
+                let return_type=IrType::from_name(ret.as_deref());
+                out.push(IrStmt::Function{name:name.clone(),params:lowered_params,return_type,body:lower_ir_block(body,&mut nested,returns,structs,enums)?});
+            }
+            Stmt::Struct(name,fields)=>out.push(IrStmt::Struct{name:name.clone(),fields:fields.iter().map(|(n,t)|(n.clone(),IrType::from_name(t.as_deref()))).collect()}),
+            Stmt::Enum(name,variants)=>out.push(IrStmt::Enum{name:name.clone(),variants:variants.clone()}),
+            Stmt::Match(value,arms)=>{
+                let value=ir_expr_type(value,env,returns,structs,enums)?;
+                let mut lowered=Vec::new();
+                for (pattern,body) in arms{let label=match pattern{Pattern::Wildcard=>"_".into(),Pattern::Variant(t,v)=>format!("{t}.{v}")};let mut nested=env.clone();lowered.push((label,lower_ir_block(body,&mut nested,returns,structs,enums)?));}
+                out.push(IrStmt::Match{value,arms:lowered});
+            }
+            Stmt::Import(path)=>return Err(format!("IR lowering: unresolved import '{path}'")),
+        }
+    }
+    Ok(out)
+}
+fn lower_to_ir(ast:&[Stmt])->Result<IrModule,String>{
+    let mut returns=HashMap::new();let mut structs=HashMap::new();let mut enums=HashSet::new();
+    for stmt in ast{match stmt{
+        Stmt::Function(n,_,ret,_)=>{returns.insert(n.clone(),IrType::from_name(ret.as_deref()));}
+        Stmt::Struct(n,fields)=>{structs.insert(n.clone(),fields.clone());}
+        Stmt::Enum(n,_)=>{enums.insert(n.clone());}
+        _=>{}
+    }}
+    let mut env=HashMap::new();
+    Ok(IrModule{statements:lower_ir_block(ast,&mut env,&returns,&structs,&enums)?})
+}
+fn ir_file(path:&str,check_only:bool)->Result<(),String>{
+    let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;
+    static_check(&ast)?;
+    let module=lower_to_ir(&ast)?;
+    if check_only{println!("IR valid: {path}");}else{println!("VYRON IR v0.16.0\n{module:#?}");}
+    Ok(())
+}
+
 fn main(){
     let a:Vec<String>=env::args().skip(1).collect();
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>check_file(f),
+        [c,f] if c=="ir"=>ir_file(f,false),
+        [c,flag,f] if c=="ir"&&flag=="--check"=>ir_file(f,true),
         [c,f] if c=="fmt"=>format_file(f,false),
         [c,flag,f] if c=="fmt"&&flag=="--check"=>format_file(f,true),
         [c] if c=="version"=>{println!("VYRON 0.15.1");Ok(())},
@@ -678,4 +840,9 @@ mod tests{
     #[test] fn import_parser_requires_string(){assert!(run_source("import math").is_err());}
     #[test] fn local_module_import_executes(){let root=env::temp_dir().join(format!("vyron-module-{}",process::id()));fs::create_dir_all(&root).unwrap();fs::write(root.join("math.vy"),"fn square(x: int) -> int { return x * x }").unwrap();fs::write(root.join("main.vy"),"import \"math.vy\"\nfn main() { print(square(6)) }").unwrap();let ast=load_project(&root.join("main.vy"),&mut HashSet::new(),&mut Vec::new()).unwrap();let mut vm=Vm::new();vm.exec(&ast).unwrap();vm.eval(&Expr::Call("main".into(),Vec::new())).unwrap();assert_eq!(vm.output,vec!["36"]);let _=fs::remove_dir_all(root);}
     #[test] fn module_import_cycle_is_rejected(){let root=env::temp_dir().join(format!("vyron-cycle-{}",process::id()));fs::create_dir_all(&root).unwrap();fs::write(root.join("a.vy"),"import \"b.vy\"").unwrap();fs::write(root.join("b.vy"),"import \"a.vy\"").unwrap();assert!(load_project(&root.join("a.vy"),&mut HashSet::new(),&mut Vec::new()).is_err());let _=fs::remove_dir_all(root);}
+    #[test] fn typed_ir_lowers_literals_and_binary_ops(){let t=lex("let total: int = 2 + 3").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let ir=lower_to_ir(&ast).unwrap();assert_eq!(ir.statements.len(),1);if let IrStmt::Let{ty,value,..}=&ir.statements[0]{assert_eq!(*ty,IrType::Int);assert_eq!(value.ty,IrType::Int);}else{panic!("expected let IR");}}
+    #[test] fn typed_ir_lowers_functions_and_control_flow(){let t=lex("fn twice(x: int) -> int { if x > 0 { return x * 2 } else { return 0 } }").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let ir=lower_to_ir(&ast).unwrap();assert!(matches!(ir.statements.first(),Some(IrStmt::Function{..})));}
+    #[test] fn typed_ir_rejects_unknown_variable(){let t=lex("print(missing)").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();assert!(lower_to_ir(&ast).is_err());}
+    #[test] fn typed_ir_preserves_array_index_and_struct_field_nodes(){let t=lex("struct Point { x: int }\nlet p = Point(1)\nprint(p.x)\nlet a = [1]\nprint(a[0])").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let ir=lower_to_ir(&ast).unwrap();assert_eq!(ir.statements.len(),5);}
+
 }
