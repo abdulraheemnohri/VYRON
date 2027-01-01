@@ -384,7 +384,7 @@ fn run_file(path:&str)->Result<(),String>{
     for line in vm.output{println!("{line}");}Ok(())
 }
 fn check_file(path:&str)->Result<(),String>{let _=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;println!("Syntax and local imports validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.12.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.13.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
     println!("VYRON 0.12.0 REPL — type :quit to exit");
