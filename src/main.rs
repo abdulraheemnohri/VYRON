@@ -423,10 +423,14 @@ fn static_check_stmts(stmts:&[Stmt], env:&mut HashMap<String,String>, returns:&H
                     if want!=&got{return Err(format!("static type error: assignment to '{n}' expects {want}, value is {got}"));}
                 }
             }
-            Stmt::If(c,a,b)|Stmt::While(c,a,b)=>{
+            Stmt::If(c,a,b)=>{
                 if let Some(t)=static_expr_type(c,env,returns){if t!="bool"{return Err(format!("static type error: condition must be bool, found {t}"));}}
                 let mut left=env.clone(); static_check_stmts(a,&mut left,returns,expected_return)?;
                 let mut right=env.clone(); static_check_stmts(b,&mut right,returns,expected_return)?;
+            }
+            Stmt::While(c,body)=>{
+                if let Some(t)=static_expr_type(c,env,returns){if t!="bool"{return Err(format!("static type error: condition must be bool, found {t}"));}}
+                let mut nested=env.clone(); static_check_stmts(body,&mut nested,returns,expected_return)?;
             }
             Stmt::For(_,iter,body)=>{
                 if let Some(t)=static_expr_type(iter,env,returns){if t!="array"{return Err(format!("static type error: for loop requires array, found {t}"));}}
