@@ -2,6 +2,16 @@
 
 All notable changes to VYRON are documented here.
 
+## 0.15.0 — Stronger static checking
+
+- Validate statically known function argument types and call arity.
+- Validate known built-in call arities and selected argument types.
+- Detect incompatible statically known boolean, arithmetic and comparison operands.
+- Detect duplicate top-level declarations and duplicate function parameter names.
+- Validate array index expression types and recursively inspect nested expressions.
+- Add regression tests for the new diagnostics.
+
+
 ## 0.14.1 — Bug-fix and verification update
 
 - Prevent the formatter from silently deleting source comments: formatting now refuses files containing line comments until comment-preserving formatting is supported.
