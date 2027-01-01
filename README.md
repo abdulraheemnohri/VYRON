@@ -2,7 +2,7 @@
 
 **VYRON** is a compact, dependency-free experimental programming language implemented in Rust. Lexer, parser, interpreter, CLI, REPL and tests remain in one Rust source file.
 
-## Current status — 0.17.0
+## Current status — 0.18.0
 
 **Cross-platform distribution pipeline:** GitHub Actions is configured to build the native VYRON CLI for Windows x86_64 and Linux x86_64, and to build a WASI-hosted VYRON CLI module for `wasm32-wasip1`. Tagged releases publish these build artifacts. These builds package the current interpreter/runtime; they do not yet compile individual `.vy` programs into standalone native or browser WebAssembly modules. See [the compiler and ecosystem roadmap](docs/COMPILER-ROADMAP.md).
 
@@ -27,7 +27,7 @@ Implemented:
 - Embedded unit tests for core behavior, formatter determinism and error cases
 - Typed IR lowering with validation and conservative constant-folding (`vyron ir --optimize`)
 - Control-flow graph construction and validation (`vyron cfg`) with explicit branch, loop, match and return terminators
-- Native/WASM code-generation backend interface (interface only; code emitters are not implemented)
+- Native C source backend for an explicitly limited integer/boolean subset; `vyron emit-c` emits C11 and `vyron build` invokes an installed C compiler to produce a standalone executable
 - Deterministic source formatter with write mode and check-only mode
 - Static checks for primitive binding/assignment types, typed function argument and return expressions, function arity, known built-in argument types, unknown function/constructor and variable references, duplicate top-level declarations, boolean conditions and known operator combinations
 - Formatter refuses to rewrite files containing `//` comments until comment-preserving formatting is implemented
@@ -36,7 +36,7 @@ Version 0.11 added `assert`, `abs`, `min` and `max`. Version 0.12 added string a
 
 VYRON 0.16 adds a typed, deterministic intermediate representation (IR) with lowering for literals, variables, operators, calls, arrays, indexing, fields, functions, structs, enums, returns and structured control flow. Use `vyron ir <file.vy>` to inspect it and `vyron ir --check <file.vy>` to validate lowering. The IR is a compiler foundation only: there is no native or source-to-WASM code generator yet.
 
-Not implemented yet: complete flow-sensitive type checking, generic and collection-element types, enum/struct type inference in the checker, full control-flow return analysis, module namespaces and visibility controls, bytecode VM, optimizer, native machine-code or source-to-WebAssembly backend, async/concurrency, package manager, debugger and language server. The 0.15 checker is deliberately conservative: expressions it cannot determine statically are left to existing runtime checks. These remain future milestones, not current features.
+Not implemented yet: complete flow-sensitive type checking, generic and collection-element types, enum/struct type inference in the checker, full control-flow return analysis, module namespaces and visibility controls, bytecode VM, optimizer, full-language native backend (current C backend supports a subset only), source-to-WebAssembly backend, async/concurrency, package manager, debugger and language server. The 0.15 checker is deliberately conservative: expressions it cannot determine statically are left to existing runtime checks. These remain future milestones, not current features.
 
 ## Project documentation
 
@@ -54,6 +54,7 @@ Not implemented yet: complete flow-sensitive type checking, generic and collecti
 
 ```sh
 cargo run -- run examples/hello.vy
+cargo run -- build examples/native_hello.vy -o target/native-hello
 cargo run -- check examples/hello.vy
 cargo run -- repl
 cargo run -- fmt examples/hello.vy
@@ -87,6 +88,8 @@ Struct fields are declared with primitive type annotations and initialized posit
 | Command | Description |
 |---|---|
 | `vyron run <file.vy>` | Execute a source file |
+| `vyron build <file.vy> [-o output]` | Compile the supported subset into a standalone native executable using an installed C compiler |
+| `vyron emit-c <file.vy> [-o output.c]` | Emit portable C11 source without compiling it |
 | `vyron check <file.vy>` | Validate syntax/imports and statically decidable types |
 | `vyron ir <file.vy>` | Print typed intermediate representation |
 | `vyron ir --check <file.vy>` | Validate IR lowering |
@@ -97,6 +100,10 @@ Struct fields are declared with primitive type annotations and initialized posit
 | `vyron repl` | Start interactive mode |
 | `vyron version` | Print version |
 | `vyron help` | Show usage |
+
+### Native compiler subset (0.18)
+
+The first native backend accepts function-only modules, typed `int`/`bool` parameters, integer/boolean expressions, local bindings and assignments, function calls, `print`, `if/else`, `while`, `break`, `continue` and `return`. It currently rejects strings, arrays, structs, enums, imports, `for-in`, dynamic values and unsupported built-ins. It emits C11 and requires `cc`, `clang` or `gcc` on Unix-like systems; Windows supports MSVC `cl`, `clang` or `gcc` when available on `PATH`. This is a real standalone native compilation path for the supported subset, not full VYRON language coverage.
 
 ## Compact layout
 
