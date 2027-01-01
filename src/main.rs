@@ -649,7 +649,7 @@ fn generate_c(ast:&[Stmt])->Result<String,String>{
     let mut functions=Vec::new();let mut returns=HashMap::new();
     for stmt in ast{match stmt{
         Stmt::Function(name,params,ret,body)=>{
-            if functions.iter().any(|(n,_,_,_) : &(String,Vec<(String,Option<String>)>,Option<String>,Vec<Stmt>)|n==name){return Err(format!("native C backend: duplicate function '{name}'"));}
+            if functions.iter().any(|entry|entry.0==*name){return Err(format!("native C backend: duplicate function '{name}'"));}
             let ret=ret.clone().unwrap_or_else(||"unit".into());
             if ret!="unit"&&ret!="int"&&ret!="bool"{return Err(format!("native C backend: function '{name}' return type '{ret}' is unsupported"));}
             for (p,t) in params{if !matches!(t.as_deref(),Some("int")|Some("bool")){return Err(format!("native C backend: parameter '{p}' in '{name}' must have an explicit int or bool type"));}}
@@ -662,7 +662,7 @@ fn generate_c(ast:&[Stmt])->Result<String,String>{
     let mut c=String::from("#include <stdint.h>\n#include <stdio.h>\n\n");
     for (name,params,ret,_) in &functions{
         let cparams=if params.is_empty(){"void".into()}else{params.iter().map(|(n,_)|format!("int64_t v_{n}")).collect::<Vec<_>>().join(", ")};
-        let r=if ret.as_deref()==Some("unit"){"void"}else{"int64_t"};
+        let r="int64_t";
         c.push_str(&format!("static {r} {}({cparams});\n",c_ident(name)));
     }
     c.push('\n');
@@ -678,7 +678,7 @@ fn generate_c(ast:&[Stmt])->Result<String,String>{
     c.push_str("int main(void) { ");
     let main=functions.iter().find(|(n,_,_,_)|n=="main").unwrap();
     if !main.1.is_empty(){return Err("native C backend: fn main must not accept parameters".into());}
-    if main.2.as_deref()==Some("unit"){c.push_str(&format!("{}(); ",c_ident("main")));}else{c.push_str(&format!("(void){}(); ",c_ident("main")));}
+    c.push_str(&format!("(void){}(); ",c_ident("main")));
     c.push_str("return 0; }\n");
     Ok(c)
 }
@@ -698,7 +698,7 @@ fn build_native(source:&str,output:Option<&str>)->Result<(),String>{
     fs::write(&c_path,&c).map_err(|e|format!("cannot write generated C source {}: {e}",c_path.display()))?;
     let mut candidates=if cfg!(windows){vec!["cl","clang","gcc"]}else{vec!["cc","clang","gcc"]};
     let compiler=candidates.drain(..).find(|name|{
-        if cfg!(windows)&&*name=="cl"{return Command::new("where").arg(name).output().map(|x|x.status.success()).unwrap_or(false);}
+        if cfg!(windows)&&*name=="cl"{return process::Command::new("where").arg(name).output().map(|x|x.status.success()).unwrap_or(false);}
         Command::new(name).arg("--version").output().map(|x|x.status.success()).unwrap_or(false)
     }).ok_or("no supported C compiler found (install MSVC cl, clang, gcc or cc)")?;
     let status=if cfg!(windows)&&compiler=="cl"{
