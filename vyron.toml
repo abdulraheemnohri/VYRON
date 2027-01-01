@@ -1,5 +1,5 @@
 # VYRON project configuration
 [project]
 name = "hello"
-version = "0.13.0"
+version = "0.14.0"
 entry = "examples/hello.vy"
