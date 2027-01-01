@@ -383,11 +383,90 @@ fn run_file(path:&str)->Result<(),String>{
     if vm.functions.contains_key("main"){vm.eval(&Expr::Call("main".into(),Vec::new()))?;}
     for line in vm.output{println!("{line}");}Ok(())
 }
-fn check_file(path:&str)->Result<(),String>{let _=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;println!("Syntax and local imports validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.13.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+
+fn static_expr_type(e:&Expr, env:&HashMap<String,String>, returns:&HashMap<String,String>)->Option<String>{
+    match e {
+        Expr::Int(_)=>Some("int".into()), Expr::Str(_)=>Some("string".into()), Expr::Bool(_)=>Some("bool".into()),
+        Expr::Var(n)=>env.get(n).cloned(),
+        Expr::Array(_)=>Some("array".into()),
+        Expr::Unary(Token::Minus,x)=>if static_expr_type(x,env,returns).as_deref()==Some("int"){Some("int".into())}else{None},
+        Expr::Unary(Token::Bang,x)=>if static_expr_type(x,env,returns).as_deref()==Some("bool"){Some("bool".into())}else{None},
+        Expr::Binary(a,op,b)=>{
+            let x=static_expr_type(a,env,returns)?; let y=static_expr_type(b,env,returns)?;
+            match op {
+                Token::AndAnd|Token::OrOr if x=="bool"&&y=="bool"=>Some("bool".into()),
+                Token::Plus if x=="int"&&y=="int"=>Some("int".into()),
+                Token::Plus=>Some("string".into()),
+                Token::Minus|Token::Star|Token::Slash|Token::Percent if x=="int"&&y=="int"=>Some("int".into()),
+                Token::EqEq|Token::BangEq if x==y=>Some("bool".into()),
+                Token::Less|Token::LessEq|Token::Greater|Token::GreaterEq if x==y&&(x=="int"||x=="string")=>Some("bool".into()),
+                _=>None
+            }
+        },
+        Expr::Call(n,_)=>returns.get(n).cloned(),
+        Expr::Index(a,_)=>if static_expr_type(a,env,returns).as_deref()==Some("array"){None}else{None},
+        Expr::Field(_,_)=>None,
+    }
+}
+fn static_check_stmts(stmts:&[Stmt], env:&mut HashMap<String,String>, returns:&HashMap<String,String>, expected_return:Option<&str>)->Result<(),String>{
+    for stmt in stmts {
+        match stmt {
+            Stmt::Let(n,e,_,annotation)=>{
+                let actual=static_expr_type(e,env,returns);
+                if let (Some(want),Some(got))=(annotation.as_deref(),actual.as_deref()){
+                    if want!=got{return Err(format!("static type error: binding '{n}' expects {want}, initializer is {got}"));}
+                }
+                if let Some(t)=annotation.clone().or(actual){env.insert(n.clone(),t);}
+            }
+            Stmt::Assign(n,e)=>{
+                if let (Some(want),Some(got))=(env.get(n),static_expr_type(e,env,returns)){
+                    if want!=&got{return Err(format!("static type error: assignment to '{n}' expects {want}, value is {got}"));}
+                }
+            }
+            Stmt::If(c,a,b)|Stmt::While(c,a,b)=>{
+                if let Some(t)=static_expr_type(c,env,returns){if t!="bool"{return Err(format!("static type error: condition must be bool, found {t}"));}}
+                let mut left=env.clone(); static_check_stmts(a,&mut left,returns,expected_return)?;
+                let mut right=env.clone(); static_check_stmts(b,&mut right,returns,expected_return)?;
+            }
+            Stmt::For(_,iter,body)=>{
+                if let Some(t)=static_expr_type(iter,env,returns){if t!="array"{return Err(format!("static type error: for loop requires array, found {t}"));}}
+                let mut nested=env.clone(); static_check_stmts(body,&mut nested,returns,expected_return)?;
+            }
+            Stmt::Return(value)=>{
+                let actual=value.as_ref().and_then(|e|static_expr_type(e,env,returns)).unwrap_or_else(||"unit".into());
+                if let Some(want)=expected_return{if want!=actual{return Err(format!("static type error: function returns {actual}, declared {want}"));}}
+            }
+            Stmt::Function(_,_,_,_)|Stmt::Struct(_,_)|Stmt::Enum(_,_)|Stmt::Import(_)=>{},
+            Stmt::Match(value,arms)=>{
+                let _=static_expr_type(value,env,returns);
+                for (_,body) in arms{let mut nested=env.clone();static_check_stmts(body,&mut nested,returns,expected_return)?;}
+            }
+            Stmt::Expr(e)=>{let _=static_expr_type(e,env,returns);}
+            Stmt::IndexAssign(_,_,_)|Stmt::FieldAssign(_,_,_)|Stmt::Break|Stmt::Continue=>{},
+        }
+    }
+    Ok(())
+}
+fn static_check(program:&[Stmt])->Result<(),String>{
+    let mut returns=HashMap::new();
+    for stmt in program{if let Stmt::Function(name,_,ret,_)=stmt{if let Some(t)=ret{returns.insert(name.clone(),t.clone());}}}
+    let mut globals=HashMap::new();
+    static_check_stmts(program,&mut globals,&returns,None)?;
+    for stmt in program{
+        if let Stmt::Function(_,params,ret,body)=stmt{
+            let mut local=globals.clone();
+            for (name,ty) in params{if let Some(t)=ty{local.insert(name.clone(),t.clone());}}
+            static_check_stmts(body,&mut local,&returns,ret.as_deref())?;
+        }
+    }
+    Ok(())
+}
+
+fn check_file(path:&str)->Result<(),String>{let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;static_check(&ast)?;println!("Syntax, imports and statically decidable types validated: {path}");Ok(())}
+fn usage(){println!("VYRON 0.14.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.12.0 REPL — type :quit to exit");
+    println!("VYRON 0.14.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -398,7 +477,7 @@ fn main(){
         [c,f] if c=="check"=>check_file(f),
         [c,f] if c=="fmt"=>format_file(f,false),
         [c,flag,f] if c=="fmt"&&flag=="--check"=>format_file(f,true),
-        [c] if c=="version"=>{println!("VYRON 0.12.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.14.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
@@ -409,6 +488,8 @@ fn main(){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn static_checker_rejects_obvious_binding_mismatch(){let ast={let t=lex("let x: int = \"bad\"").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("static type error"));}
+    #[test] fn static_checker_rejects_non_boolean_condition(){let ast={let t=lex("if 7 { print(1) }").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("condition must be bool"));}
     #[test] fn formatter_is_deterministic_and_parseable(){let source="fn main(){\nlet x=1+2\nprint(x)\n}";let formatted=format_source(source).unwrap();assert_eq!(format_source(&formatted).unwrap(),formatted);let tokens=lex(&formatted).unwrap();let mut parser=Parser{t:tokens,p:0};assert!(parser.program().is_ok());}
     #[test] fn arithmetic_and_precedence(){assert_eq!(run_source("print(2 + 3 * 4)").unwrap(),vec!["14"]);}
     #[test] fn assert_builtin_success(){assert!(run_source("assert(2 < 3)").is_ok());}
