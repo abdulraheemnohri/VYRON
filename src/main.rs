@@ -473,6 +473,24 @@ fn static_validate_expr(e:&Expr,env:&HashMap<String,String>,returns:&HashMap<Str
                             if want!=got{return Err(format!("static type error: argument {} of '{name}' expects {want}, found {got}",index+1));}
                         }
                     }
+                    let known_types:Vec<Vec<&str>>=match name.as_str(){
+                        "upper"|"lower"|"trim"|"reverse"|"starts_with"|"ends_with"|"replace"|"split"=>vec![vec!["string"];args.len()],
+                        "join"=>vec![vec!["array"],vec!["string"]],
+                        "min"|"max"=>vec![vec!["int"],vec!["int"]],
+                        "abs"=>vec![vec!["int"]],
+                        "pop"=>vec![vec!["array"]],
+                        "len"=>vec![vec!["string","array"]],
+                        "is_empty"=>vec![vec!["string","array"]],
+                        "contains"=>vec![vec!["array"],vec![]],
+                        _=>Vec::new()
+                    };
+                    for (index,(arg,allowed)) in args.iter().zip(known_types).enumerate(){
+                        if let Some(got)=static_expr_type(arg,env,returns){
+                            if !allowed.is_empty()&&!allowed.contains(&got.as_str()){
+                                return Err(format!("static type error: argument {} of '{name}' does not accept {got}",index+1));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -534,6 +552,7 @@ fn static_check_stmts(stmts:&[Stmt],env:&mut HashMap<String,String>,returns:&Has
 }
 fn static_check(program:&[Stmt])->Result<(),String>{
     let mut returns=HashMap::new();let mut functions:HashMap<String,StaticFunction>=HashMap::new();
+    for (name,ret) in [("print","unit"),("str","string"),("upper","string"),("lower","string"),("trim","string"),("reverse","string"),("is_empty","bool"),("starts_with","bool"),("ends_with","bool"),("replace","string"),("split","array"),("join","string"),("assert","unit"),("abs","int"),("min","int"),("max","int"),("len","int"),("range","array"),("type_of","string"),("contains","bool")]{returns.insert(name.to_string(),ret.to_string());}
     let mut declarations=HashSet::new();
     for stmt in program{
         let name=match stmt{Stmt::Function(n,_,_,_)|Stmt::Struct(n,_)|Stmt::Enum(n,_)=>Some(n),_=>None};
