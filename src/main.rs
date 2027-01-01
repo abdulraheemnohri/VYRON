@@ -331,7 +331,7 @@ fn format_source(source:&str)->Result<String,String>{
     let tokens=lex(source)?; let mut out=String::new(); let mut indent=0usize; let mut line_start=true;
     let mut previous:Option<Token>=None;
     fn write_indent(out:&mut String,indent:usize,line_start:&mut bool){if *line_start{out.push_str(&"    ".repeat(indent));*line_start=false;}}
-    fn space(out:&mut String){if !out.ends_with([' ','\n']){out.push(' ');}}
+    fn space(out:&mut String){if !out.ends_with(' ') && !out.ends_with('\n'){out.push(' ');}}
     for token in tokens {
         if token==Token::Eof {break;}
         match &token {
@@ -346,12 +346,12 @@ fn format_source(source:&str)->Result<String,String>{
             Token::FatArrow|Token::Arrow|Token::Equal|Token::EqEq|Token::BangEq|Token::Less|Token::LessEq|Token::Greater|Token::GreaterEq|Token::Plus|Token::Minus|Token::Star|Token::Slash|Token::Percent|Token::AndAnd|Token::OrOr=>{
                 space(&mut out);write_indent(&mut out,indent,&mut line_start);out.push_str(&token_text(&token));out.push(' ');
             }
-            _=>{let needs_space=matches!(previous,Some(Token::Ident(_)|Token::Number(_)|Token::String(_)|Token::RParen|Token::RBracket)) && matches!(token,Token::Ident(_)|Token::Number(_)|Token::String(_));
+            _=>{let needs_space=matches!(previous.as_ref(),Some(Token::Ident(_)|Token::Number(_)|Token::String(_)|Token::RParen|Token::RBracket)) && matches!(&token,Token::Ident(_)|Token::Number(_)|Token::String(_));
                 if needs_space{space(&mut out);}write_indent(&mut out,indent,&mut line_start);out.push_str(&token_text(&token));}
         }
         previous=Some(token);
     }
-    while out.ends_with([' ','\n']){out.pop();}
+    while out.ends_with(' ') || out.ends_with('\n'){out.pop();}
     out.push('\n'); Ok(out)
 }
 fn format_file(path:&str,check:bool)->Result<(),String>{
@@ -409,6 +409,7 @@ fn main(){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn formatter_is_deterministic_and_parseable(){let source="fn main(){\nlet x=1+2\nprint(x)\n}";let formatted=format_source(source).unwrap();assert_eq!(format_source(&formatted).unwrap(),formatted);let tokens=lex(&formatted).unwrap();let mut parser=Parser{t:tokens,p:0};assert!(parser.program().is_ok());}
     #[test] fn arithmetic_and_precedence(){assert_eq!(run_source("print(2 + 3 * 4)").unwrap(),vec!["14"]);}
     #[test] fn assert_builtin_success(){assert!(run_source("assert(2 < 3)").is_ok());}
     #[test] fn assert_builtin_failure(){assert!(run_source("assert(false, \"bad condition\")").unwrap_err().contains("bad condition"));}
