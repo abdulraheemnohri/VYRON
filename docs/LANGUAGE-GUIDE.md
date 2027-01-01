@@ -85,7 +85,7 @@ import "math.vy"
 
 Imported declarations are merged into the current program. Namespace aliases and public/private visibility are not implemented.
 
-## CLI
+## Compiler inspection\n\n- `vyron ir file.vy` — print the typed intermediate representation generated from a source file.\n- `vyron ir --check file.vy` — verify that the current AST can be lowered into IR.\n\nThe IR is an internal compiler representation. It is not native machine code, bytecode or a WebAssembly module.\n\n## CLI
 
 - `vyron run file.vy` — check and execute a source file.
 - `vyron check file.vy` — parse imports and run the initial static checks.
