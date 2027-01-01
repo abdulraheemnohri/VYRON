@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.15.1 — Static symbol checks and VM cleanup
+
+- Detect unknown variable references and assignments while preserving values whose inferred type is not yet statically known.
+- Add a regression test proving failed function parameter binding restores the VM scope stack.
+- Keep all previous 0.15.0 static call, constructor, built-in and operator checks.
+
+
 All notable changes to VYRON are documented here.
 
 ## 0.15.0 — Stronger static checking
