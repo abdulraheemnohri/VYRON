@@ -6,4 +6,5 @@ fn add(left: int, right: int) -> int {
 fn main() {
     let answer: int = add(19, 23)
     print(answer)
+    print(answer == 42)
 }
