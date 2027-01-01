@@ -496,7 +496,7 @@ fn static_validate_expr(e:&Expr,env:&HashMap<String,String>,returns:&HashMap<Str
             }
         }
         Expr::Array(items)=>for item in items{static_validate_expr(item,env,returns,functions)?;},
-        Expr::Index(a,i)=>{static_validate_expr(a,env,returns,functions)?;static_validate_expr(i,env,returns,functions)?;if let Some(t)=static_expr_type(i,env,returns){if t!="int"{return Err(format!("static type error: array index must be int, found {t}"));}}}
+        Expr::Index(a,i)=>{static_validate_expr(a,env,returns,functions)?;static_validate_expr(i,env,returns,functions)?;if let Some(t)=static_expr_type(a,env,returns){if t!="array"{return Err(format!("static type error: indexing requires array, found {t}"));}}if let Some(t)=static_expr_type(i,env,returns){if t!="int"{return Err(format!("static type error: array index must be int, found {t}"));}}}
         Expr::Field(a,_)=>static_validate_expr(a,env,returns,functions)?,
         Expr::Int(_)|Expr::Str(_)|Expr::Bool(_)|Expr::Var(_)=>{},
     }
@@ -605,6 +605,9 @@ fn main(){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn static_checker_rejects_string_indexing(){let ast={let t=lex("let text = \"abc\"\nprint(text[0])").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("indexing requires array"));}
+    #[test] fn static_checker_rejects_wrong_builtin_argument(){let ast={let t=lex("abs(\"bad\")").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("does not accept string"));}
+    #[test] fn static_checker_validates_struct_constructor(){let ast={let t=lex("struct Point { x: int }\nlet p = Point(\"bad\")").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("argument 1 of 'Point' expects int"));}
     #[test] fn static_checker_rejects_zero_argument_range(){let ast={let t=lex("range()").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("expected one or two"));}
     #[test] fn static_checker_rejects_function_argument_type(){let ast={let t=lex("fn take(x: int) -> int { return x }\ntake(\"wrong\")").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("argument 1 of 'take' expects int"));}
     #[test] fn static_checker_rejects_function_arity(){let ast={let t=lex("fn take(x: int) { print(x) }\ntake()").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("expects 1 arguments"));}
