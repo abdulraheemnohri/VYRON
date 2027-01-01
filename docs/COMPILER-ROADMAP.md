@@ -16,7 +16,7 @@ CI builds the VYRON CLI as `wasm32-wasip1`. This is a WASI-hosted interpreter mo
 
 This is not yet a compiler backend that translates VYRON source programs into portable `.wasm` modules. Browser JavaScript bindings and a browser-hosted runtime are also not implemented.
 
-## Current checker scope (0.14.0)\n\n`vyron check` now performs an initial static pass after parsing and resolving local imports. It detects certain primitive binding/assignment mismatches, known typed function argument and return mismatches where types are statically available, boolean-condition mismatches and obvious primitive operator mismatches. Unknown expression types are not rejected by this pass; runtime checks remain authoritative. It is not yet flow-sensitive, exhaustive, or a complete language type system.\n\n## Required compiler architecture
+## Current checker scope (0.14.0)\n\n`vyron check` now performs an initial static pass after parsing and resolving local imports. It detects certain primitive binding/assignment mismatches, typed function return mismatches where return expression types are statically available, and boolean-condition mismatches. Unknown expression types are not rejected by this pass; runtime checks remain authoritative. It is not yet flow-sensitive, exhaustive, or a complete language type system.\n\n## Required compiler architecture
 
 Before source-to-native or source-to-WASM compilation, VYRON needs:
 1. A documented, versioned language grammar and semantic rules.
