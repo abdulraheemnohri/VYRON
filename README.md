@@ -4,6 +4,8 @@
 
 ## Current status — 0.12.0
 
+**Cross-platform distribution pipeline:** GitHub Actions is configured to build the native VYRON CLI for Windows x86_64 and Linux x86_64, and to build a WASI-hosted VYRON CLI module for `wasm32-wasip1`. Tagged releases publish these build artifacts. These builds package the current interpreter/runtime; they do not yet compile individual `.vy` programs into standalone native or browser WebAssembly modules. See [the compiler and ecosystem roadmap](docs/COMPILER-ROADMAP.md).
+
 Implemented:
 - Lexer and recursive-descent parser
 - Integer, string, boolean and dynamic array values
