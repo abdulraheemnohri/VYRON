@@ -1050,7 +1050,11 @@ fn cfg_file(path:&str)->Result<(),String>{
 fn main(){
     let a:Vec<String>=env::args().skip(1).collect();
     let r=match a.as_slice(){
-        [c,f] if c=="run"=>run_file(f),\n        [c,f] if c=="build"=>build_native(f,None),\n        [c,f,o,out] if c=="build"&&o=="-o"=>build_native(f,Some(out)),\n        [c,f] if c=="emit-c"=>emit_c_file(f,&format!("{}.c",Path::new(f).file_stem().and_then(|x|x.to_str()).unwrap_or("out"))),\n        [c,f,o,out] if c=="emit-c"&&o=="-o"=>emit_c_file(f,out),
+        [c,f] if c=="run"=>run_file(f),
+        [c,f] if c=="build"=>build_native(f,None),
+        [c,f,o,out] if c=="build"&&o=="-o"=>build_native(f,Some(out)),
+        [c,f] if c=="emit-c"=>emit_c_file(f,&format!("{}.c",Path::new(f).file_stem().and_then(|x|x.to_str()).unwrap_or("out"))),
+        [c,f,o,out] if c=="emit-c"&&o=="-o"=>emit_c_file(f,out),
         [c,f] if c=="check"=>check_file(f),
         [c,f] if c=="ir"=>ir_file(f,false,false),
         [c,f] if c=="cfg"=>cfg_file(f),
