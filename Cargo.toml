@@ -2,7 +2,7 @@
 name = "vyron"
 version = "0.18.0"
 edition = "2021"
-description = "A compact, interpreted programming language and CLI."
+description = "A compact programming language with an interpreter and a limited native C compiler."
 license = "MIT"
 
 [[bin]]
