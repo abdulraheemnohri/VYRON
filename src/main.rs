@@ -459,8 +459,8 @@ fn static_validate_expr(e:&Expr,env:&HashMap<String,String>,returns:&HashMap<Str
                 let known=["print","str","upper","lower","trim","reverse","len","push","pop","abs","type_of","is_empty","starts_with","ends_with","split","join","min","max","contains","replace","assert","range"];
                 if !known.contains(&name.as_str()){return Err(format!("static type error: unknown function or constructor '{name}'"));}
                 let expected:Vec<Option<&str>>=match name.as_str(){
-                    "print"|"str"|"upper"|"lower"|"trim"|"reverse"|"len"|"push"|"pop"|"abs"|"type_of"|"is_empty"=>vec![None],
-                    "starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"=>vec![None,None],
+                    "print"|"str"|"upper"|"lower"|"trim"|"reverse"|"len"|"pop"|"abs"|"type_of"|"is_empty"=>vec![None],
+                    "starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"|"push"=>vec![None,None],
                     "replace"=>vec![None,None,None],
                     "assert"=>if args.len()==1{vec![Some("bool")]}else if args.len()==2{vec![Some("bool"),None]}else{Vec::new()},
                     "range"=>if args.len()==1{vec![Some("int")]}else if args.len()==2{vec![Some("int"),Some("int")]}else{Vec::new()},
