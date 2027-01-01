@@ -2,7 +2,7 @@
 
 **VYRON** is a compact, dependency-free experimental programming language implemented in Rust. Lexer, parser, interpreter, CLI, REPL and tests remain in one Rust source file.
 
-## Current status — 0.14.0
+## Current status — 0.14.1
 
 **Cross-platform distribution pipeline:** GitHub Actions is configured to build the native VYRON CLI for Windows x86_64 and Linux x86_64, and to build a WASI-hosted VYRON CLI module for `wasm32-wasip1`. Tagged releases publish these build artifacts. These builds package the current interpreter/runtime; they do not yet compile individual `.vy` programs into standalone native or browser WebAssembly modules. See [the compiler and ecosystem roadmap](docs/COMPILER-ROADMAP.md).
 
@@ -27,8 +27,9 @@ Implemented:
 - Embedded unit tests for core behavior, formatter determinism and error cases
 - Deterministic source formatter with write mode and check-only mode
 - Initial compile-time checker for statically decidable primitive binding/assignment types, typed function return expressions and boolean conditions
+- Formatter refuses to rewrite files containing `//` comments until comment-preserving formatting is implemented
 
-The 0.11 utilities include `assert`, `abs`, `min` and `max`. Version 0.12 adds string and collection helpers: `upper`, `lower`, `trim`, `reverse`, `is_empty`, `starts_with`, `ends_with`, `replace`, `split` and `join`. `split` returns an array of strings; `join` accepts an array containing only strings. Empty split separators and invalid argument types return errors.
+Version 0.11 added `assert`, `abs`, `min` and `max`. Version 0.12 added string and collection helpers: `upper`, `lower`, `trim`, `reverse`, `is_empty`, `starts_with`, `ends_with`, `replace`, `split` and `join`. `split` returns an array of strings; `join` accepts an array containing only strings. Empty split separators and invalid argument types return errors.
 
 Not implemented yet: complete flow-sensitive type checking, generic and collection-element types, enum/struct type inference in the checker, full control-flow return analysis, module namespaces and visibility controls, bytecode VM, optimizer, native machine-code or source-to-WebAssembly backend, async/concurrency, package manager, debugger and language server. The 0.14 checker is deliberately conservative: expressions it cannot determine statically are left to existing runtime checks. These remain future milestones, not current features.
 
