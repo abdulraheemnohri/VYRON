@@ -5,7 +5,9 @@ All notable changes to VYRON are documented here.
 ## 0.15.0 — Stronger static checking
 
 - Validate statically known function argument types and call arity.
-- Validate known built-in call arities and selected argument types.
+- Validate known built-in call arities and selected argument types, including integer math and string/array operations.
+- Infer known built-in return types for statically decidable expressions.
+- Fix zero-argument validation for `range` and `assert`.
 - Detect incompatible statically known boolean, arithmetic and comparison operands.
 - Detect duplicate top-level declarations and duplicate function parameter names.
 - Validate array index expression types and recursively inspect nested expressions.
