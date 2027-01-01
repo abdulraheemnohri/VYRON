@@ -483,10 +483,10 @@ fn static_check(program:&[Stmt])->Result<(),String>{
 }
 
 fn check_file(path:&str)->Result<(),String>{let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;static_check(&ast)?;println!("Syntax, imports and statically decidable types validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.14.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.14.1 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.14.0 REPL — type :quit to exit");
+    println!("VYRON 0.14.1 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -497,7 +497,7 @@ fn main(){
         [c,f] if c=="check"=>check_file(f),
         [c,f] if c=="fmt"=>format_file(f,false),
         [c,flag,f] if c=="fmt"&&flag=="--check"=>format_file(f,true),
-        [c] if c=="version"=>{println!("VYRON 0.14.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.14.1");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
