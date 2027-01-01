@@ -905,7 +905,7 @@ fn cfg_from_ir(module:&IrModule)->Result<CfgProgram,String>{
         }
     }
     if !top.is_empty(){let mut b=CfgBuilder::new();let end=b.lower(&top,Some(0))?;if let Some(id)=end{b.terminate(id,CfgTerminator::Stop);}
-        let f=CfgFunction{name:"main".into(),params:Vec::new(),return_type:IrType::Unit,entry:0,blocks:b.blocks};validate_cfg_function(&f)?;result.functions.insert(0,f);}
+        let f=CfgFunction{name:"__vyron_module_init".into(),params:Vec::new(),return_type:IrType::Unit,entry:0,blocks:b.blocks};validate_cfg_function(&f)?;result.functions.insert(0,f);}
     if result.functions.is_empty(){result.functions.push(CfgFunction{name:"main".into(),params:Vec::new(),return_type:IrType::Unit,entry:0,blocks:vec![BasicBlock{id:0,instructions:Vec::new(),terminator:CfgTerminator::Stop}]});}
     let mut names=HashSet::new();for f in &result.functions{if !names.insert(f.name.clone()){return Err(format!("CFG: duplicate function '{}'",f.name));}}
     Ok(result)
