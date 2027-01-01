@@ -1075,7 +1075,7 @@ mod tests{
         let c=generate_c(&ast).unwrap();
         assert!(c.contains("vyron_fn_add"));
         assert!(c.contains("printf"));
-        assert!(c.contains("return (v_a + v_b)"));
+        assert!(c.contains("return vyron_add(v_a, v_b)"));
     }
     #[test] fn native_backend_rejects_unsupported_string_program(){
         let t=lex("fn main() { print(\"hello\") }").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();
