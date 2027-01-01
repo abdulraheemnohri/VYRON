@@ -404,7 +404,7 @@ type StaticFunction = (Vec<Option<String>>, Option<String>);
 fn static_expr_type(e:&Expr, env:&HashMap<String,String>, returns:&HashMap<String,String>)->Option<String>{
     match e {
         Expr::Int(_)=>Some("int".into()), Expr::Str(_)=>Some("string".into()), Expr::Bool(_)=>Some("bool".into()),
-        Expr::Var(n)=>env.get(n).cloned(),
+        Expr::Var(n)=>env.get(n).filter(|t|t.as_str()!="unknown").cloned(),
         Expr::Array(_)=>Some("array".into()),
         Expr::Unary(Token::Minus,x)=>if static_expr_type(x,env,returns).as_deref()==Some("int"){Some("int".into())}else{None},
         Expr::Unary(Token::Bang,x)=>if static_expr_type(x,env,returns).as_deref()==Some("bool"){Some("bool".into())}else{None},
@@ -498,7 +498,8 @@ fn static_validate_expr(e:&Expr,env:&HashMap<String,String>,returns:&HashMap<Str
         Expr::Array(items)=>for item in items{static_validate_expr(item,env,returns,functions)?;},
         Expr::Index(a,i)=>{static_validate_expr(a,env,returns,functions)?;static_validate_expr(i,env,returns,functions)?;if let Some(t)=static_expr_type(a,env,returns){if t!="array"{return Err(format!("static type error: indexing requires array, found {t}"));}}if let Some(t)=static_expr_type(i,env,returns){if t!="int"{return Err(format!("static type error: array index must be int, found {t}"));}}}
         Expr::Field(a,_)=>static_validate_expr(a,env,returns,functions)?,
-        Expr::Int(_)|Expr::Str(_)|Expr::Bool(_)|Expr::Var(_)=>{},
+        Expr::Var(name)=>{if !env.contains_key(name){return Err(format!("static type error: unknown variable '{name}'"));}},
+        Expr::Int(_)|Expr::Str(_)|Expr::Bool(_)=>{},
     }
     Ok(())
 }
@@ -509,11 +510,12 @@ fn static_check_stmts(stmts:&[Stmt],env:&mut HashMap<String,String>,returns:&Has
                 static_validate_expr(e,env,returns,functions)?;
                 let actual=static_expr_type(e,env,returns);
                 if let (Some(want),Some(got))=(annotation.as_deref(),actual.as_deref()){if want!=got{return Err(format!("static type error: binding '{n}' expects {want}, initializer is {got}"));}}
-                if let Some(t)=annotation.clone().or(actual){env.insert(n.clone(),t);}
+                env.insert(n.clone(),annotation.clone().or(actual).unwrap_or_else(||"unknown".into()));
             }
             Stmt::Assign(n,e)=>{
+                if !env.contains_key(n){return Err(format!("static type error: assignment to unknown variable '{n}'"));}
                 static_validate_expr(e,env,returns,functions)?;
-                if let (Some(want),Some(got))=(env.get(n),static_expr_type(e,env,returns)){if want!=&got{return Err(format!("static type error: assignment to '{n}' expects {want}, value is {got}"));}}
+                if let (Some(want),Some(got))=(env.get(n).filter(|t|t.as_str()!="unknown"),static_expr_type(e,env,returns)){if want!=&got{return Err(format!("static type error: assignment to '{n}' expects {want}, value is {got}"));}}
             }
             Stmt::If(c,a,b)=>{
                 static_validate_expr(c,env,returns,functions)?;
@@ -526,10 +528,10 @@ fn static_check_stmts(stmts:&[Stmt],env:&mut HashMap<String,String>,returns:&Has
                 if let Some(t)=static_expr_type(c,env,returns){if t!="bool"{return Err(format!("static type error: condition must be bool, found {t}"));}}
                 let mut nested=env.clone();static_check_stmts(body,&mut nested,returns,functions,expected_return)?;
             }
-            Stmt::For(_,iter,body)=>{
+            Stmt::For(name,iter,body)=>{
                 static_validate_expr(iter,env,returns,functions)?;
                 if let Some(t)=static_expr_type(iter,env,returns){if t!="array"{return Err(format!("static type error: for loop requires array, found {t}"));}}
-                let mut nested=env.clone();static_check_stmts(body,&mut nested,returns,functions,expected_return)?;
+                let mut nested=env.clone();nested.insert(name.clone(),"unknown".into());static_check_stmts(body,&mut nested,returns,functions,expected_return)?;
             }
             Stmt::Return(value)=>{
                 let actual=match value{Some(expr)=>{static_validate_expr(expr,env,returns,functions)?;static_expr_type(expr,env,returns)},None=>Some("unit".into())};
@@ -572,7 +574,7 @@ fn static_check(program:&[Stmt])->Result<(),String>{
     for stmt in program{
         if let Stmt::Function(name,params,ret,body)=stmt{
             let mut local=globals.clone();
-            for (param,ty) in params{if let Some(t)=ty{local.insert(param.clone(),t.clone());}}
+            for (param,ty) in params{local.insert(param.clone(),ty.clone().unwrap_or_else(||"unknown".into()));}
             static_check_stmts(body,&mut local,&returns,&functions,ret.as_deref()).map_err(|e|format!("in function '{name}': {e}"))?;
         }
     }
@@ -605,6 +607,9 @@ fn main(){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn static_checker_rejects_unknown_variable(){let ast={let t=lex("print(missing_value)").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("unknown variable 'missing_value'"));}
+    #[test] fn static_checker_allows_untyped_function_parameters(){let ast={let t=lex("fn identity(value) { return value }\nprint(identity(3))").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
+    #[test] fn static_checker_tracks_unknown_expression_bindings(){let ast={let t=lex("let values = [1]\nlet first = values[0]\nprint(first)").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
     #[test] fn static_checker_rejects_string_indexing(){let ast={let t=lex("let text = \"abc\"\nprint(text[0])").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("indexing requires array"));}
     #[test] fn static_checker_rejects_wrong_builtin_argument(){let ast={let t=lex("abs(\"bad\")").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("does not accept string"));}
     #[test] fn static_checker_validates_struct_constructor(){let ast={let t=lex("struct Point { x: int }\nlet p = Point(\"bad\")").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("argument 1 of 'Point' expects int"));}
