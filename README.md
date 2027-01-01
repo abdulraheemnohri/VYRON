@@ -26,7 +26,7 @@ Implemented:
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior, formatter determinism and error cases
 - Deterministic source formatter with write mode and check-only mode
-- Initial compile-time checker for statically decidable primitive binding types, typed function parameters/returns, boolean conditions and obvious operator combinations
+- Initial compile-time checker for statically decidable primitive binding/assignment types, typed function return expressions and boolean conditions
 
 The 0.11 utilities include `assert`, `abs`, `min` and `max`. Version 0.12 adds string and collection helpers: `upper`, `lower`, `trim`, `reverse`, `is_empty`, `starts_with`, `ends_with`, `replace`, `split` and `join`. `split` returns an array of strings; `join` accepts an array containing only strings. Empty split separators and invalid argument types return errors.
 
