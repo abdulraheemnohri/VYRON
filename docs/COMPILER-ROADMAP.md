@@ -1,0 +1,37 @@
+# VYRON compiler and ecosystem roadmap
+
+This document separates working deliverables from compiler goals that still require implementation.
+
+## Native distribution (CI configuration)
+
+Tagged releases build the VYRON Rust CLI/runtime for:
+- Windows x86_64 (MSVC): `vyron.exe`
+- Linux x86_64 (GNU): `vyron`
+
+These are native executables for running the current VYRON interpreter. They do **not** compile a `.vy` program into a standalone native executable.
+
+## WebAssembly / WASI (build target)
+
+CI builds the VYRON CLI as `wasm32-wasip1`. This is a WASI-hosted interpreter module. A WASI runtime is required, and filesystem access is subject to that runtime's preopened-directory permissions.
+
+This is not yet a compiler backend that translates VYRON source programs into portable `.wasm` modules. Browser JavaScript bindings and a browser-hosted runtime are also not implemented.
+
+## Required compiler architecture
+
+Before source-to-native or source-to-WASM compilation, VYRON needs:
+1. A documented, versioned language grammar and semantic rules.
+2. A typed intermediate representation (IR) with source locations.
+3. A compile-time type checker and diagnostics.
+4. A backend interface and runtime/standard-library ABI.
+5. Native backend (LLVM or Cranelift evaluation) and target tests.
+6. WASM/WASI backend, imports/exports policy and sandbox tests.
+
+## Developer ecosystem acceptance criteria
+
+- Package manager: project manifest, dependency resolution, lockfile, local/path dependencies, integrity checks and offline cache.
+- Formatter: parser-aware formatting, deterministic output and check mode.
+- Debugger: breakpoints, stepping, stack frames, variable inspection and debug metadata.
+- Language server: diagnostics, completion, hover, go-to-definition and document symbols over LSP.
+- Stable 1.0: language specification, compatibility policy, conformance suite, security review, reproducible release builds and migration notes.
+
+These features must not be advertised as complete until their acceptance tests pass.
