@@ -587,10 +587,10 @@ fn static_check(program:&[Stmt])->Result<(),String>{
 }
 
 fn check_file(path:&str)->Result<(),String>{let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;static_check(&ast)?;println!("Syntax, imports and statically decidable types validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.16.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron ir <file.vy>\n  vyron ir --check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.17.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron ir <file.vy>\n  vyron ir --check <file.vy>\n  vyron ir --optimize <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
-    println!("VYRON 0.16.0 REPL — type :quit to exit");
+    println!("VYRON 0.17.0 REPL — type :quit to exit");
     loop{print!("vy> ");let _=io::stdout().flush();let mut line=String::new();if stdin.read_line(&mut line).unwrap_or(0)==0{break;}let s=line.trim();if s==":quit"{break;}
         match lex(s).and_then(|t|{let mut p=Parser{t,p:0};let a=p.program()?;match vm.exec(&a)? { Flow::Next|Flow::Return(_)=>Ok(()),Flow::Break=>Err("break used outside a loop".into()),Flow::Continue=>Err("continue used outside a loop".into()) }}){Ok(())=>{for o in vm.output.drain(..){println!("{o}");}},Err(e)=>eprintln!("error: {e}")}}
 }
@@ -746,11 +746,73 @@ fn lower_to_ir(ast:&[Stmt])->Result<IrModule,String>{
     let mut env=HashMap::new();
     Ok(IrModule{statements:lower_ir_block(ast,&mut env,&returns,&structs,&enums)?})
 }
-fn ir_file(path:&str,check_only:bool)->Result<(),String>{
+
+fn optimize_ir_expr(expr: IrExpr) -> IrExpr {
+    let IrExpr { ty, kind } = expr;
+    let kind = match kind {
+        IrExprKind::Unary { op, value } => {
+            let value = optimize_ir_expr(*value);
+            match (&*op, &value.kind) {
+                ("Minus", IrExprKind::Int(n)) => n.checked_neg().map(IrExprKind::Int).unwrap_or(IrExprKind::Unary { op, value: Box::new(value) }),
+                ("Bang", IrExprKind::Bool(b)) => IrExprKind::Bool(!b),
+                _ => IrExprKind::Unary { op, value: Box::new(value) },
+            }
+        }
+        IrExprKind::Binary { op, left, right } => {
+            let left = optimize_ir_expr(*left); let right = optimize_ir_expr(*right);
+            let folded = match (&*op, &left.kind, &right.kind) {
+                ("Plus", IrExprKind::Int(a), IrExprKind::Int(b)) => a.checked_add(*b).map(IrExprKind::Int),
+                ("Minus", IrExprKind::Int(a), IrExprKind::Int(b)) => a.checked_sub(*b).map(IrExprKind::Int),
+                ("Star", IrExprKind::Int(a), IrExprKind::Int(b)) => a.checked_mul(*b).map(IrExprKind::Int),
+                ("Slash", IrExprKind::Int(a), IrExprKind::Int(b)) if *b != 0 => a.checked_div(*b).map(IrExprKind::Int),
+                ("Percent", IrExprKind::Int(a), IrExprKind::Int(b)) if *b != 0 => a.checked_rem(*b).map(IrExprKind::Int),
+                ("EqEq", IrExprKind::Int(a), IrExprKind::Int(b)) => Some(IrExprKind::Bool(a == b)),
+                ("BangEq", IrExprKind::Int(a), IrExprKind::Int(b)) => Some(IrExprKind::Bool(a != b)),
+                ("Less", IrExprKind::Int(a), IrExprKind::Int(b)) => Some(IrExprKind::Bool(a < b)),
+                ("LessEq", IrExprKind::Int(a), IrExprKind::Int(b)) => Some(IrExprKind::Bool(a <= b)),
+                ("Greater", IrExprKind::Int(a), IrExprKind::Int(b)) => Some(IrExprKind::Bool(a > b)),
+                ("GreaterEq", IrExprKind::Int(a), IrExprKind::Int(b)) => Some(IrExprKind::Bool(a >= b)),
+                ("EqEq", IrExprKind::Bool(a), IrExprKind::Bool(b)) => Some(IrExprKind::Bool(a == b)),
+                ("BangEq", IrExprKind::Bool(a), IrExprKind::Bool(b)) => Some(IrExprKind::Bool(a != b)),
+                ("AndAnd", IrExprKind::Bool(a), IrExprKind::Bool(b)) => Some(IrExprKind::Bool(*a && *b)),
+                ("OrOr", IrExprKind::Bool(a), IrExprKind::Bool(b)) => Some(IrExprKind::Bool(*a || *b)),
+                _ => None,
+            };
+            folded.unwrap_or(IrExprKind::Binary { op, left: Box::new(left), right: Box::new(right) })
+        }
+        IrExprKind::Call { name, args } => IrExprKind::Call { name, args: args.into_iter().map(optimize_ir_expr).collect() },
+        IrExprKind::Array(items) => IrExprKind::Array(items.into_iter().map(optimize_ir_expr).collect()),
+        IrExprKind::Index { array, index } => IrExprKind::Index { array: Box::new(optimize_ir_expr(*array)), index: Box::new(optimize_ir_expr(*index)) },
+        IrExprKind::Field { object, name } => IrExprKind::Field { object: Box::new(optimize_ir_expr(*object)), name },
+        leaf => leaf,
+    };
+    let ty = match &kind { IrExprKind::Int(_) => IrType::Int, IrExprKind::Bool(_) => IrType::Bool, _ => ty };
+    IrExpr { ty, kind }
+}
+fn optimize_ir_block(statements: Vec<IrStmt>) -> Vec<IrStmt> {
+    statements.into_iter().map(|stmt| match stmt {
+        IrStmt::Let { name, ty, mutable, value } => IrStmt::Let { name, ty, mutable, value: optimize_ir_expr(value) },
+        IrStmt::Assign { name, value } => IrStmt::Assign { name, value: optimize_ir_expr(value) },
+        IrStmt::IndexAssign { array, index, value } => IrStmt::IndexAssign { array: optimize_ir_expr(array), index: optimize_ir_expr(index), value: optimize_ir_expr(value) },
+        IrStmt::FieldAssign { object, field, value } => IrStmt::FieldAssign { object: optimize_ir_expr(object), field, value: optimize_ir_expr(value) },
+        IrStmt::Evaluate(value) => IrStmt::Evaluate(optimize_ir_expr(value)),
+        IrStmt::Return(value) => IrStmt::Return(value.map(optimize_ir_expr)),
+        IrStmt::If { condition, then_body, else_body } => IrStmt::If { condition: optimize_ir_expr(condition), then_body: optimize_ir_block(then_body), else_body: optimize_ir_block(else_body) },
+        IrStmt::While { condition, body } => IrStmt::While { condition: optimize_ir_expr(condition), body: optimize_ir_block(body) },
+        IrStmt::For { name, iterable, body } => IrStmt::For { name, iterable: optimize_ir_expr(iterable), body: optimize_ir_block(body) },
+        IrStmt::Function { name, params, return_type, body } => IrStmt::Function { name, params, return_type, body: optimize_ir_block(body) },
+        IrStmt::Match { value, arms } => IrStmt::Match { value: optimize_ir_expr(value), arms: arms.into_iter().map(|(label, body)| (label, optimize_ir_block(body))).collect() },
+        other => other,
+    }).collect()
+}
+fn optimize_ir(module: IrModule) -> IrModule { IrModule { statements: optimize_ir_block(module.statements) } }
+
+fn ir_file(path:&str,check_only:bool,optimize:bool)->Result<(),String>{
     let ast=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;
     static_check(&ast)?;
     let module=lower_to_ir(&ast)?;
-    if check_only{println!("IR valid: {path}");}else{println!("VYRON IR v0.16.0\n{module:#?}");}
+    let module=if optimize{optimize_ir(module)}else{module};
+    if check_only{println!("IR valid: {path}");}else{println!("VYRON IR v0.17.0{}\n{module:#?}",if optimize{" (optimized)"}else{""});}
     Ok(())
 }
 
@@ -759,11 +821,12 @@ fn main(){
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>check_file(f),
-        [c,f] if c=="ir"=>ir_file(f,false),
-        [c,flag,f] if c=="ir"&&flag=="--check"=>ir_file(f,true),
+        [c,f] if c=="ir"=>ir_file(f,false,false),
+        [c,flag,f] if c=="ir"&&flag=="--check"=>ir_file(f,true,false),
+        [c,flag,f] if c=="ir"&&flag=="--optimize"=>ir_file(f,false,true),
         [c,f] if c=="fmt"=>format_file(f,false),
         [c,flag,f] if c=="fmt"&&flag=="--check"=>format_file(f,true),
-        [c] if c=="version"=>{println!("VYRON 0.16.0");Ok(())},
+        [c] if c=="version"=>{println!("VYRON 0.17.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
         _=>{usage();Err("invalid command".into())}
@@ -840,6 +903,16 @@ mod tests{
     #[test] fn import_parser_requires_string(){assert!(run_source("import math").is_err());}
     #[test] fn local_module_import_executes(){let root=env::temp_dir().join(format!("vyron-module-{}",process::id()));fs::create_dir_all(&root).unwrap();fs::write(root.join("math.vy"),"fn square(x: int) -> int { return x * x }").unwrap();fs::write(root.join("main.vy"),"import \"math.vy\"\nfn main() { print(square(6)) }").unwrap();let ast=load_project(&root.join("main.vy"),&mut HashSet::new(),&mut Vec::new()).unwrap();let mut vm=Vm::new();vm.exec(&ast).unwrap();vm.eval(&Expr::Call("main".into(),Vec::new())).unwrap();assert_eq!(vm.output,vec!["36"]);let _=fs::remove_dir_all(root);}
     #[test] fn module_import_cycle_is_rejected(){let root=env::temp_dir().join(format!("vyron-cycle-{}",process::id()));fs::create_dir_all(&root).unwrap();fs::write(root.join("a.vy"),"import \"b.vy\"").unwrap();fs::write(root.join("b.vy"),"import \"a.vy\"").unwrap();assert!(load_project(&root.join("a.vy"),&mut HashSet::new(),&mut Vec::new()).is_err());let _=fs::remove_dir_all(root);}
+    #[test] fn ir_optimizer_folds_constant_integer_and_boolean_expressions(){
+        let t=lex("let total: int = (2 + 3) * 4\nlet ready = true && !false").unwrap();
+        let mut p=Parser{t,p:0};let ast=p.program().unwrap();let optimized=optimize_ir(lower_to_ir(&ast).unwrap());
+        match &optimized.statements[0] { IrStmt::Let{value,..}=>assert!(matches!(value.kind,IrExprKind::Int(20))), _=>panic!("expected let") }
+        match &optimized.statements[1] { IrStmt::Let{value,..}=>assert!(matches!(value.kind,IrExprKind::Bool(true))), _=>panic!("expected let") }
+    }
+    #[test] fn ir_optimizer_preserves_division_by_zero(){
+        let t=lex("let x = 10 / 0").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let optimized=optimize_ir(lower_to_ir(&ast).unwrap());
+        match &optimized.statements[0] { IrStmt::Let{value,..}=>assert!(matches!(value.kind,IrExprKind::Binary{..})), _=>panic!("expected let") }
+    }
     #[test] fn typed_ir_lowers_literals_and_binary_ops(){let t=lex("let total: int = 2 + 3").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let ir=lower_to_ir(&ast).unwrap();assert_eq!(ir.statements.len(),1);if let IrStmt::Let{ty,value,..}=&ir.statements[0]{assert_eq!(*ty,IrType::Int);assert_eq!(value.ty,IrType::Int);}else{panic!("expected let IR");}}
     #[test] fn typed_ir_lowers_functions_and_control_flow(){let t=lex("fn twice(x: int) -> int { if x > 0 { return x * 2 } else { return 0 } }").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();let ir=lower_to_ir(&ast).unwrap();assert!(matches!(ir.statements.first(),Some(IrStmt::Function{..})));}
     #[test] fn typed_ir_rejects_unknown_variable(){let t=lex("print(missing)").unwrap();let mut p=Parser{t,p:0};let ast=p.program().unwrap();assert!(lower_to_ir(&ast).is_err());}
