@@ -621,7 +621,9 @@ fn c_stmt(stmt:&Stmt,out:&mut String,indent:usize,env:&mut HashMap<String,String
         }
         Stmt::Expr(Expr::Call(name,args)) if name=="print"=>{
             if args.len()!=1{return Err("native C backend: print expects one argument".into());}
-            out.push_str(&format!("{pad}printf(\"%lld\\n\", (long long)({}));\n",c_expr(&args[0])?));
+            let ty=static_expr_type(&args[0],env,returns).unwrap_or_default();
+            if ty=="bool"{out.push_str(&format!("{pad}printf(\"%s\\n\", ({}) ? \"true\" : \"false\");\\n",c_expr(&args[0])?));}
+            else{out.push_str(&format!("{pad}printf(\"%lld\\n\", (long long)({}));\\n",c_expr(&args[0])?));}
         }
         Stmt::Expr(expr)=>{out.push_str(&format!("{pad}(void)({});\n",c_expr(expr)?));}
         Stmt::Return(value)=>{
@@ -659,7 +661,7 @@ fn generate_c(ast:&[Stmt])->Result<String,String>{
         _=>return Err("native C backend: top-level statements must be function declarations".into())
     }}
     if !functions.iter().any(|(n,_,_,_)|n=="main"){return Err("native C backend: source must define fn main()".into());}
-    let mut c=String::from("#include <stdint.h>\n#include <stdio.h>\n\n");
+    let mut c=String::from("#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n\nstatic void vyron_fail(void) { fputs(\"VYRON runtime arithmetic error\\n\", stderr); exit(70); }\nstatic int64_t vyron_add(int64_t a,int64_t b) { if ((b>0 && a>INT64_MAX-b)||(b<0 && a<INT64_MIN-b)) vyron_fail(); return a+b; }\nstatic int64_t vyron_sub(int64_t a,int64_t b) { if ((b<0 && a>INT64_MAX+b)||(b>0 && a<INT64_MIN+b)) vyron_fail(); return a-b; }\nstatic int64_t vyron_mul(int64_t a,int64_t b) { if (a>0 ? (b>0 ? a>INT64_MAX/b : b<INT64_MIN/a) : (a<0 ? (b>0 ? a<INT64_MIN/b : (b<0 && a<INT64_MAX/b)) : 0)) vyron_fail(); return a*b; }\nstatic int64_t vyron_div(int64_t a,int64_t b) { if (!b || (a==INT64_MIN && b==-1)) vyron_fail(); return a/b; }\nstatic int64_t vyron_mod(int64_t a,int64_t b) { if (!b || (a==INT64_MIN && b==-1)) vyron_fail(); return a%b; }\nstatic int64_t vyron_neg(int64_t a) { if (a==INT64_MIN) vyron_fail(); return -a; }\n\n");
     for (name,params,ret,_) in &functions{
         let cparams=if params.is_empty(){"void".into()}else{params.iter().map(|(n,_)|format!("int64_t v_{n}")).collect::<Vec<_>>().join(", ")};
         let r="int64_t";
