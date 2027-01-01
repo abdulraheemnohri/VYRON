@@ -1,4 +1,4 @@
-## 0.17.0 — Conservative IR optimization
+## 0.17.0 — Control-flow graph and backend foundation\n\n- Add per-function and top-level basic-block CFG construction.\n- Represent if/else branches, while/for loops, match dispatch, returns, break and continue with explicit terminators and edges.\n- Validate block numbering, entry blocks, branch targets and duplicate function names.\n- Add a native/WASM code-generation backend contract; no machine-code or WASM emitter is claimed.\n- Add `vyron cfg <file.vy>` and CFG regression tests.\n- Retain conservative constant folding via `vyron ir --optimize`.\n\n## 0.17.0 — Conservative IR optimization
 
 - Add recursive IR constant folding for checked integer arithmetic and comparisons.
 - Fold boolean comparisons, conjunction/disjunction, and unary boolean/integer operators.
