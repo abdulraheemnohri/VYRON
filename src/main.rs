@@ -467,7 +467,8 @@ fn static_validate_expr(e:&Expr,env:&HashMap<String,String>,returns:&HashMap<Str
                 };
                 let known=["print","str","upper","lower","trim","reverse","len","pop","abs","type_of","is_empty","starts_with","ends_with","split","join","min","max","contains","replace","assert","range"];
                 if known.contains(&name.as_str()){
-                    if expected.len()!=args.len(){return Err(format!("static type error: '{name}' received {} arguments; expected {}",args.len(),if name=="range"{"one or two"}else if name=="assert"{"one or two"}else{match name.as_str(){"replace"=>"three","starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"=>"two",_=>"one"}}));}
+                    let valid_arity=if name=="range"||name=="assert"{args.len()==1||args.len()==2}else{expected.len()==args.len()};
+                    if !valid_arity{return Err(format!("static type error: '{name}' received {} arguments; expected {}",args.len(),if name=="range"||name=="assert"{"one or two"}else{match name.as_str(){"replace"=>"three","starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"=>"two",_=>"one"}}));}
                     for (index,(arg,want)) in args.iter().zip(expected).enumerate(){
                         if let (Some(want),Some(got))=(want,static_expr_type(arg,env,returns).as_deref()){
                             if want!=got{return Err(format!("static type error: argument {} of '{name}' expects {want}, found {got}",index+1));}
@@ -601,6 +602,7 @@ fn main(){
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn static_checker_rejects_zero_argument_range(){let ast={let t=lex("range()").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("expected one or two"));}
     #[test] fn static_checker_rejects_function_argument_type(){let ast={let t=lex("fn take(x: int) -> int { return x }\ntake(\"wrong\")").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("argument 1 of 'take' expects int"));}
     #[test] fn static_checker_rejects_function_arity(){let ast={let t=lex("fn take(x: int) { print(x) }\ntake()").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("expects 1 arguments"));}
     #[test] fn static_checker_rejects_bad_boolean_operator(){let ast={let t=lex("let x = 1 && true").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("does not accept int and bool"));}
