@@ -20,7 +20,7 @@ This is not yet a compiler backend that translates VYRON source programs into po
 
 `vyron check` now performs an initial static pass after parsing and resolving local imports. It detects certain primitive binding/assignment mismatches, typed function argument and return mismatches where expression types are statically available, function arity errors, selected built-in argument type mismatches, unknown function/constructor and variable references, duplicate top-level declarations, boolean-condition mismatches, and incompatible known operator operands. Unknown expression types are not rejected by this pass; runtime checks remain authoritative. It is not yet flow-sensitive, exhaustive, or a complete language type system.
 
-## Typed IR foundation (0.16.0)\n\nThe compiler now has a typed, inspectable IR and AST lowering for expressions, declarations, functions and structured control flow. `vyron ir file.vy` prints the current debug representation; `vyron ir --check file.vy` validates lowering. The IR is an internal compiler foundation, not executable bytecode and not a native/WASM backend. AST nodes do not yet carry source spans, so precise source-mapped diagnostics are still outstanding.\n\n## Required compiler architecture
+## Typed IR foundation (0.17.0)\n\nThe compiler now has a typed, inspectable IR and AST lowering for expressions, declarations, functions and structured control flow. `vyron ir file.vy` prints the current debug representation; `vyron ir --check file.vy` validates lowering. The IR is an internal compiler foundation, not executable bytecode and not a native/WASM backend. AST nodes do not yet carry source spans, so precise source-mapped diagnostics are still outstanding.\n\n## Required compiler architecture
 
 Before source-to-native or source-to-WASM compilation, VYRON needs:
 1. A documented, versioned language grammar and semantic rules.
@@ -39,3 +39,8 @@ Before source-to-native or source-to-WASM compilation, VYRON needs:
 - Stable 1.0: language specification, compatibility policy, conformance suite, security review, reproducible release builds and migration notes.
 
 These features must not be advertised as complete until their acceptance tests pass.
+
+
+## IR optimization (0.17.0)
+
+The IR inspection command now supports `vyron ir --optimize <file.vy>`. Its conservative recursive constant-folding pass handles checked integer arithmetic, integer comparisons, boolean comparisons, boolean conjunction/disjunction, and unary negation/not. Overflowing operations and division or remainder by zero remain as IR operations so runtime error behavior is not erased. This is an IR optimization pass only; it does not emit machine code or WebAssembly.
