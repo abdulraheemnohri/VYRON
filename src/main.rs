@@ -459,16 +459,16 @@ fn static_validate_expr(e:&Expr,env:&HashMap<String,String>,returns:&HashMap<Str
                 let expected:Vec<Option<&str>>=match name.as_str(){
                     "print"|"str"|"upper"|"lower"|"trim"|"reverse"|"len"|"pop"|"abs"|"type_of"=>vec![None],
                     "is_empty"=>vec![None],
-                    "starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"=>vec![None,None],
+                    "starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"|"push"=>vec![None,None],
                     "replace"=>vec![None,None,None],
                     "assert"=>if args.len()==1{vec![Some("bool")]}else if args.len()==2{vec![Some("bool"),None]}else{Vec::new()},
                     "range"=>if args.len()==1{vec![Some("int")]}else if args.len()==2{vec![Some("int"),Some("int")]}else{Vec::new()},
                     _=>Vec::new()
                 };
-                let known=["print","str","upper","lower","trim","reverse","len","pop","abs","type_of","is_empty","starts_with","ends_with","split","join","min","max","contains","replace","assert","range"];
+                let known=["print","str","upper","lower","trim","reverse","len","push","pop","abs","type_of","is_empty","starts_with","ends_with","split","join","min","max","contains","replace","assert","range"];
                 if known.contains(&name.as_str()){
                     let valid_arity=if name=="range"||name=="assert"{args.len()==1||args.len()==2}else{expected.len()==args.len()};
-                    if !valid_arity{return Err(format!("static type error: '{name}' received {} arguments; expected {}",args.len(),if name=="range"||name=="assert"{"one or two"}else{match name.as_str(){"replace"=>"three","starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"=>"two",_=>"one"}}));}
+                    if !valid_arity{return Err(format!("static type error: '{name}' received {} arguments; expected {}",args.len(),if name=="range"||name=="assert"{"one or two"}else{match name.as_str(){"replace"=>"three","starts_with"|"ends_with"|"split"|"join"|"min"|"max"|"contains"|"push"=>"two",_=>"one"}}));}
                     for (index,(arg,want)) in args.iter().zip(expected).enumerate(){
                         if let (Some(want),Some(got))=(want,static_expr_type(arg,env,returns).as_deref()){
                             if want!=got{return Err(format!("static type error: argument {} of '{name}' expects {want}, found {got}",index+1));}
@@ -482,7 +482,7 @@ fn static_validate_expr(e:&Expr,env:&HashMap<String,String>,returns:&HashMap<Str
                         "pop"=>vec![vec!["array"]],
                         "len"=>vec![vec!["string","array"]],
                         "is_empty"=>vec![vec!["string","array"]],
-                        "contains"=>vec![vec!["array"],vec![]],
+                        "contains"|"push"=>vec![vec!["array"],vec![]],
                         _=>Vec::new()
                     };
                     for (index,(arg,allowed)) in args.iter().zip(known_types).enumerate(){
@@ -492,6 +492,9 @@ fn static_validate_expr(e:&Expr,env:&HashMap<String,String>,returns:&HashMap<Str
                             }
                         }
                     }
+                }
+                } else {
+                    return Err(format!("static type error: unknown function or constructor '{name}'"));
                 }
             }
         }
@@ -553,7 +556,7 @@ fn static_check_stmts(stmts:&[Stmt],env:&mut HashMap<String,String>,returns:&Has
 }
 fn static_check(program:&[Stmt])->Result<(),String>{
     let mut returns=HashMap::new();let mut functions:HashMap<String,StaticFunction>=HashMap::new();
-    for (name,ret) in [("print","unit"),("str","string"),("upper","string"),("lower","string"),("trim","string"),("reverse","string"),("is_empty","bool"),("starts_with","bool"),("ends_with","bool"),("replace","string"),("split","array"),("join","string"),("assert","unit"),("abs","int"),("min","int"),("max","int"),("len","int"),("range","array"),("type_of","string"),("contains","bool")]{returns.insert(name.to_string(),ret.to_string());}
+    for (name,ret) in [("print","unit"),("push","unit"),("str","string"),("upper","string"),("lower","string"),("trim","string"),("reverse","string"),("is_empty","bool"),("starts_with","bool"),("ends_with","bool"),("replace","string"),("split","array"),("join","string"),("assert","unit"),("abs","int"),("min","int"),("max","int"),("len","int"),("range","array"),("type_of","string"),("contains","bool")]{returns.insert(name.to_string(),ret.to_string());}
     let mut declarations=HashSet::new();
     for stmt in program{
         let name=match stmt{Stmt::Function(n,_,_,_)|Stmt::Struct(n,_)|Stmt::Enum(n,_)=>Some(n),_=>None};
@@ -562,6 +565,9 @@ fn static_check(program:&[Stmt])->Result<(),String>{
             if params.iter().map(|(n,_)|n).collect::<HashSet<_>>().len()!=params.len(){return Err(format!("static type error: function '{name}' has duplicate parameter names"));}
             functions.insert(name.clone(),(params.iter().map(|(_,t)|t.clone()).collect(),ret.clone()));
             if let Some(t)=ret{returns.insert(name.clone(),t.clone());}
+        } else if let Stmt::Struct(name,fields)=stmt {
+            functions.insert(name.clone(),(fields.iter().map(|(_,t)|t.clone()).collect(),Some("struct".into())));
+            returns.insert(name.clone(),"struct".into());
         }
     }
     let mut globals=HashMap::new();
@@ -610,7 +616,8 @@ mod tests{
     #[test] fn static_checker_accepts_string_concatenation(){let ast={let t=lex("let x = \"a\" + 2").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
     #[test] fn static_checker_rejects_obvious_binding_mismatch(){let ast={let t=lex("let x: int = \"bad\"").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("static type error"));}
     #[test] fn static_checker_rejects_non_boolean_condition(){let ast={let t=lex("if 7 { print(1) }").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("condition must be bool"));}
-    #[test] fn static_checker_does_not_guess_unknown_return_expression_type(){let ast={let t=lex("fn value() -> int { return external() }").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
+    #[test] fn static_checker_checks_known_return_expression_type(){let ast={let t=lex("fn external() -> int { return 4 }\nfn value() -> int { return external() }").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).is_ok());}
+    #[test] fn static_checker_rejects_unknown_function(){let ast={let t=lex("missing()").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("unknown function or constructor"));}
     #[test] fn formatter_refuses_to_discard_comments(){assert!(format_source("let x = 1 // keep this comment").unwrap_err().contains("source was not changed"));assert!(format_source("let url = \"https://example.com\"").is_ok());}
     #[test] fn formatter_is_deterministic_and_parseable(){let source="fn main(){\nlet x=1+2\nprint(x)\n}";let formatted=format_source(source).unwrap();assert_eq!(format_source(&formatted).unwrap(),formatted);let tokens=lex(&formatted).unwrap();let mut parser=Parser{t:tokens,p:0};assert!(parser.program().is_ok());}
     #[test] fn arithmetic_and_precedence(){assert_eq!(run_source("print(2 + 3 * 4)").unwrap(),vec!["14"]);}
