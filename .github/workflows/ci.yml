@@ -24,6 +24,10 @@ jobs:
           components: rustfmt, clippy
       - name: Test
         run: cargo test --locked
+      - name: Verify CLI help and version
+        run: |
+          cargo run --locked -- version
+          cargo run --locked -- help
       - name: Check example project
         run: cargo run --locked -- check examples/hello.vy
       - name: Run example project
