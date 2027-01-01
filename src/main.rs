@@ -317,6 +317,50 @@ impl Vm {
     }
 }
 
+fn token_text(token:&Token)->String {
+    match token {
+        Token::Number(n)=>n.to_string(), Token::String(s)=>format!("\"{}\"",s.replace('\\',"\\\\").replace('"',"\\\"").replace('\n',"\\n").replace('\t',"\\t")),
+        Token::Ident(s)=>s.clone(), Token::Plus=>"+".into(),Token::Minus=>"-".into(),Token::Star=>"*".into(),Token::Slash=>"/".into(),Token::Percent=>"%".into(),
+        Token::Equal=>"=".into(),Token::Colon=>":".into(),Token::Arrow=>"->".into(),Token::FatArrow=>"=>".into(),Token::EqEq=>"==".into(),Token::Bang=>"!".into(),Token::BangEq=>"!=".into(),
+        Token::Less=>"<".into(),Token::LessEq=>"<=".into(),Token::Greater=>">".into(),Token::GreaterEq=>">=".into(),Token::AndAnd=>"&&".into(),Token::OrOr=>"||".into(),
+        Token::LParen=>"(".into(),Token::RParen=>")".into(),Token::LBrace=>"{".into(),Token::RBrace=>"}".into(),Token::LBracket=>"[".into(),Token::RBracket=>"]".into(),
+        Token::Comma=>",".into(),Token::Dot=>".".into(),Token::Newline=>"\n".into(),Token::Eof=>String::new()
+    }
+}
+fn format_source(source:&str)->Result<String,String>{
+    let tokens=lex(source)?; let mut out=String::new(); let mut indent=0usize; let mut line_start=true;
+    let mut previous:Option<Token>=None;
+    fn write_indent(out:&mut String,indent:usize,line_start:&mut bool){if *line_start{out.push_str(&"    ".repeat(indent));*line_start=false;}}
+    fn space(out:&mut String){if !out.ends_with([' ','\n']){out.push(' ');}}
+    for token in tokens {
+        if token==Token::Eof {break;}
+        match &token {
+            Token::Newline=>{while out.ends_with(' '){out.pop();}if !out.ends_with('\n'){out.push('\n');}line_start=true;}
+            Token::LBrace=>{space(&mut out);write_indent(&mut out,indent,&mut line_start);out.push('{');out.push('\n');indent+=1;line_start=true;}
+            Token::RBrace=>{while out.ends_with(' '){out.pop();}if !line_start&&!out.ends_with('\n'){out.push('\n');}indent=indent.saturating_sub(1);write_indent(&mut out,indent,&mut line_start);out.push('}');out.push('\n');line_start=true;}
+            Token::Comma=>{write_indent(&mut out,indent,&mut line_start);out.push(',');out.push(' ');}
+            Token::Dot=>{write_indent(&mut out,indent,&mut line_start);while out.ends_with(' '){out.pop();}out.push('.');}
+            Token::RParen|Token::RBracket=>{while out.ends_with(' '){out.pop();}write_indent(&mut out,indent,&mut line_start);out.push_str(&token_text(&token));}
+            Token::LParen|Token::LBracket=>{write_indent(&mut out,indent,&mut line_start);out.push_str(&token_text(&token));}
+            Token::Colon=>{while out.ends_with(' '){out.pop();}write_indent(&mut out,indent,&mut line_start);out.push_str(": ");}
+            Token::FatArrow|Token::Arrow|Token::Equal|Token::EqEq|Token::BangEq|Token::Less|Token::LessEq|Token::Greater|Token::GreaterEq|Token::Plus|Token::Minus|Token::Star|Token::Slash|Token::Percent|Token::AndAnd|Token::OrOr=>{
+                space(&mut out);write_indent(&mut out,indent,&mut line_start);out.push_str(&token_text(&token));out.push(' ');
+            }
+            _=>{let needs_space=matches!(previous,Some(Token::Ident(_)|Token::Number(_)|Token::String(_)|Token::RParen|Token::RBracket)) && matches!(token,Token::Ident(_)|Token::Number(_)|Token::String(_));
+                if needs_space{space(&mut out);}write_indent(&mut out,indent,&mut line_start);out.push_str(&token_text(&token));}
+        }
+        previous=Some(token);
+    }
+    while out.ends_with([' ','\n']){out.pop();}
+    out.push('\n'); Ok(out)
+}
+fn format_file(path:&str,check:bool)->Result<(),String>{
+    let source=fs::read_to_string(path).map_err(|e|format!("cannot read {path}: {e}"))?;
+    let formatted=format_source(&source)?;
+    if check {if source==formatted{println!("Formatted: {path}");Ok(())}else{Err(format!("{path} is not formatted; run vyron fmt {path}"))}}
+    else {fs::write(path,formatted).map_err(|e|format!("cannot write {path}: {e}"))?;println!("Formatted: {path}");Ok(())}
+}
+
 fn run_source(src:&str)->Result<Vec<String>,String>{
     let tokens=lex(src)?;let mut p=Parser{t:tokens,p:0};let ast=p.program()?;
     let mut vm=Vm::new();match vm.exec(&ast)? { Flow::Next|Flow::Return(_)=>{},Flow::Break=>return Err("break used outside a loop".into()),Flow::Continue=>return Err("continue used outside a loop".into()) } if vm.functions.contains_key("main"){vm.eval(&Expr::Call("main".into(),Vec::new()))?;}Ok(vm.output)
@@ -340,7 +384,7 @@ fn run_file(path:&str)->Result<(),String>{
     for line in vm.output{println!("{line}");}Ok(())
 }
 fn check_file(path:&str)->Result<(),String>{let _=load_project(Path::new(path),&mut HashSet::new(),&mut Vec::new())?;println!("Syntax and local imports validated: {path}");Ok(())}
-fn usage(){println!("VYRON 0.12.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
+fn usage(){println!("VYRON 0.12.0 — compact programming language\n\nUSAGE:\n  vyron run <file.vy>\n  vyron check <file.vy>\n  vyron fmt <file.vy>\n  vyron fmt --check <file.vy>\n  vyron repl\n  vyron version\n  vyron help\n\nFEATURES: typed bindings and function signatures, structs, enums, pattern matching and local modules, type inference, functions, arrays, for/while, break/continue, range, if/else, booleans, arithmetic, comparisons");}
 fn repl(){
     use std::io::{self,Write};let stdin=io::stdin();let mut vm=Vm::new();
     println!("VYRON 0.12.0 REPL — type :quit to exit");
@@ -352,6 +396,8 @@ fn main(){
     let r=match a.as_slice(){
         [c,f] if c=="run"=>run_file(f),
         [c,f] if c=="check"=>check_file(f),
+        [c,f] if c=="fmt"=>format_file(f,false),
+        [c,flag,f] if c=="fmt"&&flag=="--check"=>format_file(f,true),
         [c] if c=="version"=>{println!("VYRON 0.12.0");Ok(())},
         [c] if c=="repl"=>{repl();Ok(())},
         []=>{usage();Ok(())},[c] if c=="help"=>{usage();Ok(())},
