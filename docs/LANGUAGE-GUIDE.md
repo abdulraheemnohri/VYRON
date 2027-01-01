@@ -94,3 +94,8 @@ Imported declarations are merged into the current program. Namespace aliases and
 - `vyron repl` — start the interactive interpreter.
 
 The static checker also checks known function and built-in call arity, annotated argument types, selected built-in argument types, unknown function/constructor and variable references, duplicate top-level declarations, and statically known invalid operator operands. It is conservative and incomplete. Runtime checks remain authoritative for expressions it cannot resolve statically.
+
+
+## Inspecting and optimizing IR
+
+Use `vyron ir program.vy` to print the typed intermediate representation, `vyron ir --check program.vy` to validate lowering, and `vyron ir --optimize program.vy` to inspect the conservative constant-folded IR. Optimization currently operates on the IR representation; program execution still uses the interpreter.
