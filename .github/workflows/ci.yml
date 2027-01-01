@@ -31,7 +31,7 @@ jobs:
       - name: Verify typed IR lowering
         run: |
           cargo run --locked -- ir --check examples/hello.vy
-          cargo run --locked -- ir examples/hello.vy
+          cargo run --locked -- ir examples/hello.vy\n          cargo run --locked -- ir --optimize examples/hello.vy\n          cargo run --locked -- cfg examples/hello.vy
       - name: Check example project
         run: cargo run --locked -- check examples/hello.vy
       - name: Run example project
