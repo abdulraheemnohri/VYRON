@@ -2,7 +2,7 @@
 
 **VYRON** is a compact, dependency-free experimental programming language implemented in Rust. Lexer, parser, interpreter, CLI, REPL and tests remain in one Rust source file.
 
-## Current status — 0.13.0
+## Current status — 0.14.0
 
 **Cross-platform distribution pipeline:** GitHub Actions is configured to build the native VYRON CLI for Windows x86_64 and Linux x86_64, and to build a WASI-hosted VYRON CLI module for `wasm32-wasip1`. Tagged releases publish these build artifacts. These builds package the current interpreter/runtime; they do not yet compile individual `.vy` programs into standalone native or browser WebAssembly modules. See [the compiler and ecosystem roadmap](docs/COMPILER-ROADMAP.md).
 
@@ -26,10 +26,11 @@ Implemented:
 - Main-function entry point, REPL and execution limits
 - Embedded unit tests for core behavior, formatter determinism and error cases
 - Deterministic source formatter with write mode and check-only mode
+- Initial compile-time checker for statically decidable primitive binding types, typed function parameters/returns, boolean conditions and obvious operator combinations
 
 The 0.11 utilities include `assert`, `abs`, `min` and `max`. Version 0.12 adds string and collection helpers: `upper`, `lower`, `trim`, `reverse`, `is_empty`, `starts_with`, `ends_with`, `replace`, `split` and `join`. `split` returns an array of strings; `join` accepts an array containing only strings. Empty split separators and invalid argument types return errors.
 
-Not implemented yet: module namespaces and visibility controls, compile-time static type checking, generic and collection-element types, bytecode VM, optimizer, native machine-code or source-to-WebAssembly backend, async/concurrency, package manager, debugger and language server. These remain future milestones, not current features.
+Not implemented yet: complete flow-sensitive type checking, generic and collection-element types, enum/struct type inference in the checker, full control-flow return analysis, module namespaces and visibility controls, bytecode VM, optimizer, native machine-code or source-to-WebAssembly backend, async/concurrency, package manager, debugger and language server. The 0.14 checker is deliberately conservative: expressions it cannot determine statically are left to existing runtime checks. These remain future milestones, not current features.
 
 ## Requirements
 
@@ -73,7 +74,7 @@ Struct fields are declared with primitive type annotations and initialized posit
 | Command | Description |
 |---|---|
 | `vyron run <file.vy>` | Execute a source file |
-| `vyron check <file.vy>` | Validate lexical and syntactic structure |
+| `vyron check <file.vy>` | Validate syntax/imports and statically decidable types |
 | `vyron fmt <file.vy>` | Format a source file in place |
 | `vyron fmt --check <file.vy>` | Check formatting without writing |
 | `vyron repl` | Start interactive mode |
