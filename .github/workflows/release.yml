@@ -1,0 +1,58 @@
+name: VYRON Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-native:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            archive: vyron-linux-x86_64.tar.gz
+            binary: target/x86_64-unknown-linux-gnu/release/vyron
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: vyron-windows-x86_64.zip
+            binary: target/x86_64-pc-windows-msvc/release/vyron.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: tar -czf ${{ matrix.archive }} -C target/${{ matrix.target }}/release vyron
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path "${{ matrix.binary }}" -DestinationPath "${{ matrix.archive }}"
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.archive }}
+
+  build-wasi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - name: Build WASI module
+        run: cargo build --release --locked --target wasm32-wasip1
+      - name: Upload WASI module
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/wasm32-wasip1/release/vyron.wasm
