@@ -93,4 +93,4 @@ Imported declarations are merged into the current program. Namespace aliases and
 - `vyron fmt --check file.vy` — check formatting without writing.
 - `vyron repl` — start the interactive interpreter.
 
-The static checker also checks known function and built-in call arity, annotated argument types, selected built-in argument types, duplicate top-level declarations, and statically known invalid operator operands. It is conservative and incomplete. Runtime checks remain authoritative for expressions it cannot resolve statically.
+The static checker also checks known function and built-in call arity, annotated argument types, selected built-in argument types, unknown function/constructor calls, duplicate top-level declarations, and statically known invalid operator operands. It is conservative and incomplete. Runtime checks remain authoritative for expressions it cannot resolve statically.
