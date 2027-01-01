@@ -327,7 +327,22 @@ fn token_text(token:&Token)->String {
         Token::Comma=>",".into(),Token::Dot=>".".into(),Token::Newline=>"\n".into(),Token::Eof=>String::new()
     }
 }
+fn contains_line_comment(source:&str)->bool{
+    let mut quoted=false; let mut escaped=false; let chars:Vec<char>=source.chars().collect(); let mut i=0;
+    while i<chars.len(){
+        let ch=chars[i];
+        if quoted {
+            if escaped { escaped=false; }
+            else if ch=='\\' { escaped=true; }
+            else if ch=='"' { quoted=false; }
+        } else if ch=='"' { quoted=true; }
+        else if ch=='/' && chars.get(i+1)==Some(&'/') { return true; }
+        i+=1;
+    }
+    false
+}
 fn format_source(source:&str)->Result<String,String>{
+    if contains_line_comment(source){return Err("formatter refuses files containing // comments because comment-preserving formatting is not yet supported; source was not changed".into());}
     let tokens=lex(source)?; let mut out=String::new(); let mut indent=0usize; let mut line_start=true;
     let mut previous:Option<Token>=None;
     fn write_indent(out:&mut String,indent:usize,line_start:&mut bool){if *line_start{out.push_str(&"    ".repeat(indent));*line_start=false;}}
@@ -495,6 +510,7 @@ mod tests{
     use super::*;
     #[test] fn static_checker_rejects_obvious_binding_mismatch(){let ast={let t=lex("let x: int = \"bad\"").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("static type error"));}
     #[test] fn static_checker_rejects_non_boolean_condition(){let ast={let t=lex("if 7 { print(1) }").unwrap();let mut p=Parser{t,p:0};p.program().unwrap()};assert!(static_check(&ast).unwrap_err().contains("condition must be bool"));}
+    #[test] fn formatter_refuses_to_discard_comments(){assert!(format_source("let x = 1 // keep this comment").unwrap_err().contains("source was not changed"));assert!(format_source("let url = \"https://example.com\"").is_ok());}
     #[test] fn formatter_is_deterministic_and_parseable(){let source="fn main(){\nlet x=1+2\nprint(x)\n}";let formatted=format_source(source).unwrap();assert_eq!(format_source(&formatted).unwrap(),formatted);let tokens=lex(&formatted).unwrap();let mut parser=Parser{t:tokens,p:0};assert!(parser.program().is_ok());}
     #[test] fn arithmetic_and_precedence(){assert_eq!(run_source("print(2 + 3 * 4)").unwrap(),vec!["14"]);}
     #[test] fn assert_builtin_success(){assert!(run_source("assert(2 < 3)").is_ok());}
